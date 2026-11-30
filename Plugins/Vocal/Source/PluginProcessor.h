@@ -46,7 +46,14 @@ public:
     std::atomic<int> tuneRange { 1 }; // settings wheel: voice range of the autotune (saved in the project)
     std::atomic<float> levelerDb { 0.0f }, deesserGrDb { 0.0f }, compGrDb { 0.0f }, inputPeakDb { -100.0f }, outputPeakDb { -100.0f };
 
+    // "Analyser ma voix" (written by the audio thread while analysing is on)
+    std::atomic<bool> analysing { false };
+    std::atomic<float> anLow { 0.0f }, anMid { 0.0f }, anHigh { 0.0f };
+    std::atomic<int> anSamples { 0 };
+    void startAnalysis() { anLow = 0; anMid = 0; anHigh = 0; anSamples = 0; analysing = true; }
+
 private:
+    std::array<tchk::StereoBiquad, 3> anBp;
     float param (const char* id) const { return apvts.getRawParameterValue (id)->load(); }
     double hostBpm() const;
 

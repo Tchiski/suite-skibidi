@@ -1,6 +1,6 @@
 juce_add_plugin(TchiskibidiMix
     COMPANY_NAME "Tchiskibidi"
-    PRODUCT_NAME "Tchiskibidi Mix"
+    PRODUCT_NAME "Tchiskibidi Prisme"
     BUNDLE_ID com.tchiskibidi.mix
     PLUGIN_MANUFACTURER_CODE Tchk
     PLUGIN_CODE Tmix

@@ -464,6 +464,36 @@ protected:
     // the outline of the plugin, in design coordinates (set by the plugin before finishSetup):
     // the sky and the drawings stay inside it. Computed once.
     std::function<juce::Path()> windowShape;
+
+    // --- Mode Simple / Avancé: the simple page hides every other control of the editor
+    juce::Component* simplePage = nullptr;
+    bool simpleOn = false;
+    std::vector<std::pair<juce::Component::SafePointer<juce::Component>, bool>> hiddenForSimple;
+    std::function<void (bool)> onSimpleChanged;
+    void setSimple (bool on)
+    {
+        if (simplePage == nullptr || on == simpleOn) return;
+        simpleOn = on;
+        if (on)
+        {
+            hiddenForSimple.clear();
+            for (auto* c : content.getChildren())
+                if (c != simplePage && c != &gear && c != settingsPanel.get())
+                { hiddenForSimple.push_back ({ c, c->isVisible() }); c->setVisible (false); }
+            simplePage->setVisible (true);
+            simplePage->toFront (false);
+            gear.toFront (false);
+        }
+        else
+        {
+            for (auto& [c, v] : hiddenForSimple) if (c != nullptr) c->setVisible (v);
+            hiddenForSimple.clear();
+            simplePage->setVisible (false);
+            for (auto* i : infoIcons) i->setVisible (settings->infoBubbles());
+        }
+        if (onSimpleChanged) onSimpleChanged (on);
+        content.repaint();
+    }
     juce::Path cachedShape; bool shapeReady = false;
     const juce::Path& shapePath() { if (! shapeReady && windowShape) { cachedShape = windowShape(); shapeReady = true; } return cachedShape; }
 
@@ -554,7 +584,7 @@ private:
             sky.renderSky (7.0, 0.0f);
             t = 7.0;
         }
-        for (auto* i : infoIcons) i->setVisible (settings->infoBubbles());
+        if (! simpleOn) for (auto* i : infoIcons) i->setVisible (settings->infoBubbles());
         content.repaint();
     }
 

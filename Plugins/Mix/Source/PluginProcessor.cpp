@@ -45,6 +45,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout MixProcessor::createParamete
     p.add ("clip", "Clip Threshold", -18.0f, 0.0f, 0.0f, Unit::dB);
     p.add ("width", "Width", 0.0f, 2.0f, 1.0f, Unit::percent);
     p.add ("output", "Output", -18.0f, 18.0f, 0.0f, Unit::dB);
+    p.addBool ("bypass", "Bypass (A/B)", false);
     return p.build();
 }
 
@@ -154,6 +155,8 @@ void MixProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
     float inPk = 0.0f;
     for (int ch = 0; ch < numCh; ++ch) inPk = juce::jmax (inPk, buffer.getMagnitude (ch, 0, n));
     inputPeakDb = gainToDb (inPk, -100.0f);
+    // A / B: the track untouched (the spectrum still shows it)
+    if (apvts.getRawParameterValue ("bypass")->load() > 0.5f) { outputPeakDb = inputPeakDb.load(); spectrum.push (buffer); return; }
 
     // ---- EQ coefficients (only recomputed when a knob moved) ----
     const bool eqOn = param ("eq_on") > 0.5f;

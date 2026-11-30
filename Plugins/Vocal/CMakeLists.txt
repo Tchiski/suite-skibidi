@@ -1,6 +1,6 @@
 juce_add_plugin(TchiskibidiVocal
     COMPANY_NAME "Tchiskibidi"
-    PRODUCT_NAME "Tchiskibidi Vocal"
+    PRODUCT_NAME "Tchiskibidi Aurora"
     BUNDLE_ID com.tchiskibidi.vocal
     PLUGIN_MANUFACTURER_CODE Tchk
     PLUGIN_CODE Tvoc

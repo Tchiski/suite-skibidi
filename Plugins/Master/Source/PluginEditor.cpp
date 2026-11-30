@@ -95,7 +95,20 @@ MasterEditor::MasterEditor (MasterProcessor& p)
                                 [this] (int v) { audioProcessor.setOversamplingHQ (v == 1); } });
     extraReset = [this] { audioProcessor.setOversamplingHQ (true); };
 
+    // the full master ("Avancé") gets a way back to the simple page
+    simpleB.outline = true; simpleB.fontSize = 12.0f;
+    simpleB.onClick = [this] { setSimple (true); };
+    content.addAndMakeVisible (simpleB);
+    simpleB.setBounds (250, 20, 100, 26);
     finishSetup (55, { { 200, 14, 46 }, { 290, 36, 30 }, { 360, 12, 40 }, { 60, 240, 34 }, { 140, 196, 36 } });
+    // ZÉNITH: the simple page, shown first
+    zenith = std::make_unique<ZenithPage> (p);
+    content.addChildComponent (*zenith);
+    zenith->setBounds (0, 0, kW, kH);
+    zenith->onAdvanced = [this] { setSimple (false); };
+    simplePage = zenith.get();
+    onSimpleChanged = [this] (bool on) { audioProcessor.apvts.state.setProperty ("simple", on, nullptr); if (on) zenith->refresh(); };
+    setSimple ((bool) audioProcessor.apvts.state.getProperty ("simple", true));
     startTimerHz (30);
 }
 
@@ -188,7 +201,7 @@ void MasterEditor::layout()
 //==============================================================================
 void MasterEditor::paintContent (juce::Graphics& g)
 {
-    paintBackgroundAndHeader (g, "Master", {});
+    paintBackgroundAndHeader (g, juce::String (juce::CharPointer_UTF8 ("Zénith")), {});
 
     g.setColour (LNF::textDim);
     g.setFont (LNF::font (10.0f));
@@ -308,6 +321,7 @@ void MasterEditor::paintDynamic (juce::Graphics& g)
 //==============================================================================
 void MasterEditor::timerCallback()
 {
+    if (simpleOn) { zenith->tick(); return; }
     for (auto* m : { &inputMeter, &grLow, &grMid, &grHigh, &clipMeter, &limMeter })
         m->update();
 

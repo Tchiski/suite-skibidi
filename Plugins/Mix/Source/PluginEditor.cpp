@@ -74,7 +74,18 @@ MixEditor::MixEditor (MixProcessor& p)
     addModuleInfo (ioArea, "In / Out", TK_FR ("Volumes d'entrée et de sortie.||Volume d'entrée et de sortie, avec les vu-mètres."));
 
     gearBounds = { kW - 42, 20, 26, 26 };
+    simpleB.outline = true; simpleB.fontSize = 12.0f;
+    simpleB.onClick = [this] { setSimple (true); };
+    content.addAndMakeVisible (simpleB);
+    simpleB.setBounds (230, 20, 100, 26);
     finishSetup (22, { { 220, 14, 50 }, { 300, 34, 32 }, { 390, 12, 40 }, { 470, 32, 30 }, { 545, 10, 34 } });
+    prisme = std::make_unique<PrismePage> (p);
+    content.addChildComponent (*prisme);
+    prisme->setBounds (0, 0, kW, kH);
+    prisme->onAdvanced = [this] { setSimple (false); };
+    simplePage = prisme.get();
+    onSimpleChanged = [this] (bool on) { audioProcessor.apvts.state.setProperty ("simple", on, nullptr); if (on) prisme->refresh(); };
+    setSimple ((bool) audioProcessor.apvts.state.getProperty ("simple", true));
     syncModeButtons();
     startTimerHz (30);
 }
@@ -138,7 +149,7 @@ void MixEditor::syncModeButtons()
 
 void MixEditor::paintContent (juce::Graphics& g)
 {
-    paintBackgroundAndHeader (g, "Mix", {});
+    paintBackgroundAndHeader (g, "Prisme", {});
     drawModuleT (g, eqArea, "EQ", cEq);
     drawModuleT (g, compArea, "Comp", cComp);
     drawModuleT (g, transArea, "Transient", cTrans, true);
@@ -164,6 +175,7 @@ void MixEditor::paintContent (juce::Graphics& g)
 
 void MixEditor::timerCallback()
 {
+    if (simpleOn) { prisme->tick(); return; }
     for (auto* m : { &grMeter, &clipMeter, &inMeter, &outMeter })
         m->update();
     syncModeButtons();

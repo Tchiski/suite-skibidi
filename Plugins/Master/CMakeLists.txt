@@ -1,6 +1,6 @@
 juce_add_plugin(TchiskibidiMaster
     COMPANY_NAME "Tchiskibidi"
-    PRODUCT_NAME "Tchiskibidi Master"
+    PRODUCT_NAME "Tchiskibidi Zenith"
     BUNDLE_ID com.tchiskibidi.master
     PLUGIN_MANUFACTURER_CODE Tchk
     PLUGIN_CODE Tmst

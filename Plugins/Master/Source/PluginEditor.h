@@ -3,6 +3,7 @@
 #include "PluginProcessor.h"
 #include "TchiskibidiPresets.h"
 #include "TchiskibidiWidgets.h"
+#include "SimpleZenith.h"
 
 class MasterEditor : public tchk::ScaledEditor,
                      private juce::Timer
@@ -12,6 +13,8 @@ public:
     ~MasterEditor() override;
 
 private:
+    std::unique_ptr<ZenithPage> zenith;
+    tchk::Chip simpleB { juce::String (juce::CharPointer_UTF8 ("\xe2\x97\x82 Simple")), juce::Colour (0xffffc85a) };
     // Big round AUTO button
     struct AutoButton : public juce::ToggleButton
     {

@@ -86,8 +86,18 @@ VocalEditor::VocalEditor (VocalProcessor& p)
                                 [this] { return audioProcessor.tuneRange.load(); },
                                 [this] (int v) { audioProcessor.tuneRange = v; } });
     extraReset = [this] { audioProcessor.tuneRange = 1; };
-
+    simpleB.outline = true; simpleB.fontSize = 12.0f;
+    simpleB.onClick = [this] { setSimple (true); };
+    content.addAndMakeVisible (simpleB);
+    simpleB.setBounds (230, 20, 100, 26);
     finishSetup (33, { { 230, 16, 48 }, { 310, 36, 30 }, { 400, 12, 42 }, { 480, 34, 30 }, { 535, 10, 32 } });
+    aurora = std::make_unique<AuroraPage> (p);
+    content.addChildComponent (*aurora);
+    aurora->setBounds (0, 0, kW, kH);
+    aurora->onAdvanced = [this] { setSimple (false); };
+    simplePage = aurora.get();
+    onSimpleChanged = [this] (bool on) { audioProcessor.apvts.state.setProperty ("simple", on, nullptr); if (on) aurora->refresh(); };
+    setSimple ((bool) audioProcessor.apvts.state.getProperty ("simple", true));
     startTimerHz (30);
 }
 
@@ -150,7 +160,7 @@ void VocalEditor::layout()
 
 void VocalEditor::paintContent (juce::Graphics& g)
 {
-    paintBackgroundAndHeader (g, "Vocal", {});
+    paintBackgroundAndHeader (g, "Aurora", {});
     drawModuleT (g, levelArea, "Level", cLevel, true);
     drawModuleT (g, deessArea, "De-ess", cDeess);
     drawModuleT (g, eqArea, "EQ voix", cEq);
@@ -178,6 +188,7 @@ void VocalEditor::paintContent (juce::Graphics& g)
 
 void VocalEditor::timerCallback()
 {
+    if (simpleOn) { aurora->tick(); return; }
     for (auto* m : { &levelMeter, &deessMeter, &compMeter, &inMeter, &outMeter })
         m->update();
     curve.repaint();

@@ -57,6 +57,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout VocalProcessor::createParame
     p.add ("verb_size", "Reverb Size", 0.0f, 1.0f, 0.5f, Unit::percent);
 
     p.add ("output", "Output", -18.0f, 12.0f, 0.0f, Unit::dB);
+    p.addBool ("bypass", "Bypass (A/B)", false);
     return p.build();
 }
 
@@ -152,6 +153,11 @@ void VocalProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     sr = sampleRate;
     maxBlockSize = juce::jmax (1, samplesPerBlock);
+    // "Analyser ma voix": three bands of the raw voice
+    anBp[0].set (tchk::BiquadCoeffs::make (tchk::FilterType::bandPass, sr, 220.0, 0.7));
+    anBp[1].set (tchk::BiquadCoeffs::make (tchk::FilterType::bandPass, sr, 2500.0, 0.7));
+    anBp[2].set (tchk::BiquadCoeffs::make (tchk::FilterType::bandPass, sr, 7000.0, 0.7));
+    for (auto& b : anBp) b.reset();
 
     levelPow = 0.0f; levelGainDb = 0.0f;
     kLevelPow = onePoleCoef (sr, 400.0);
@@ -221,6 +227,19 @@ void VocalProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     float inPk = 0.0f;
     for (int ch = 0; ch < numCh; ++ch) inPk = juce::jmax (inPk, buffer.getMagnitude (ch, 0, n));
     inputPeakDb = gainToDb (inPk, -100.0f);
+
+    // "Analyser ma voix": how much low, middle and high the raw voice has (only while asked)
+    if (analysing.load() && inPk > 0.01f)
+    {
+        float e[3] {};
+        auto* x = buffer.getReadPointer (0);
+        for (int i = 0; i < n; ++i)
+            for (int b = 0; b < 3; ++b) { const float y = anBp[(size_t) b].process (0, x[i]); e[b] += y * y; }
+        anLow = anLow.load() + e[0]; anMid = anMid.load() + e[1]; anHigh = anHigh.load() + e[2];
+        anSamples = anSamples.load() + n;
+    }
+    // A / B: the raw voice, untouched
+    if (param ("bypass") > 0.5f) { outputPeakDb = inputPeakDb.load(); return; }
 
     // ---- Autotune (first in the chain, on the raw voice) ----
     autotune.setVoiceRange (tuneRange.load());

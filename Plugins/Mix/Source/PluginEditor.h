@@ -3,6 +3,7 @@
 #include "PluginProcessor.h"
 #include "TchiskibidiPresets.h"
 #include "TchiskibidiWidgets.h"
+#include "SimplePrisme.h"
 
 class MixEditor : public tchk::ScaledEditor, private juce::Timer
 {
@@ -11,6 +12,9 @@ public:
     ~MixEditor() override { stopTimer(); audioProcessor.spectrum.wanted = false; }
 
 private:
+    std::unique_ptr<PrismePage> prisme;
+    tchk::Chip simpleB { juce::String (juce::CharPointer_UTF8 ("\xe2\x97\x82 Simple")), juce::Colour (0xffffb84d) };
+
     // EQ you can grab: PARAM = 4 bands + low cut (nodes), MULTI = 10 fixed sliders
     struct EqView : public juce::Component
     {

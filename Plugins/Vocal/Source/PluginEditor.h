@@ -3,6 +3,7 @@
 #include "PluginProcessor.h"
 #include "TchiskibidiPresets.h"
 #include "TchiskibidiWidgets.h"
+#include "SimpleAurora.h"
 
 class VocalEditor : public tchk::ScaledEditor, private juce::Timer
 {
@@ -11,6 +12,9 @@ public:
     ~VocalEditor() override { stopTimer(); audioProcessor.autotune.displayWanted = false; }
 
 private:
+    std::unique_ptr<AuroraPage> aurora;
+    tchk::Chip simpleB { juce::String (juce::CharPointer_UTF8 ("\xe2\x97\x82 Simple")), juce::Colour (0xff7dffd0) };
+
     void timerCallback() override;
     void paintContent (juce::Graphics&);
     void layout();

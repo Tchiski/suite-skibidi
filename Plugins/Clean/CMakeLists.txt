@@ -1,6 +1,6 @@
 juce_add_plugin(TchiskibidiClean
     COMPANY_NAME "Tchiskibidi"
-    PRODUCT_NAME "Tchiskibidi Clean"
+    PRODUCT_NAME "Tchiskibidi Bulle"
     BUNDLE_ID com.tchiskibidi.clean
     PLUGIN_MANUFACTURER_CODE Tchk
     PLUGIN_CODE Tcln

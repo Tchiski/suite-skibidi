@@ -2,6 +2,7 @@
 
 #include "PluginProcessor.h"
 #include "TchiskibidiWidgets.h"
+#include "SimpleBulle.h"
 
 class CleanEditor : public tchk::ScaledEditor, private juce::Timer
 {
@@ -10,6 +11,9 @@ public:
     ~CleanEditor() override { stopTimer(); audioProcessor.displayWanted = false; }
 
 private:
+    std::unique_ptr<BullePage> bulle;
+    tchk::Chip simpleB { juce::String (juce::CharPointer_UTF8 ("\xe2\x97\x82 Simple")), juce::Colour (0xff8ffff0) };
+
     struct SpectrumView : public juce::Component
     {
         explicit SpectrumView (CleanProcessor& p) : proc (p) { inSm.fill (-120.0f); nzSm.fill (-120.0f); }

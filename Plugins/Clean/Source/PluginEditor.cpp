@@ -45,7 +45,18 @@ CleanEditor::CleanEditor (CleanProcessor& p)
     addModuleInfo (lowArea, "Rumble", TK_FR ("Coupe les grondements graves (vent, pas, clim)."));
     addModuleInfo (listenArea, TK_FR ("Écoute"), TK_FR ("Écoute seulement ce qui est retiré.||Fais entendre seulement ce qui est retiré : si tu entends la voix, tu en enlèves trop."));
     addModuleInfo (outArea, "Output", TK_FR ("Volume de sortie."));
+    simpleB.outline = true; simpleB.fontSize = 12.0f;
+    simpleB.onClick = [this] { setSimple (true); };
+    content.addAndMakeVisible (simpleB);
+    simpleB.setBounds (230, 20, 100, 26);
     finishSetup (44, { { 230, 14, 50 }, { 320, 36, 32 }, { 420, 14, 40 }, { 520, 30, 34 }, { 640, 16, 44 } });
+    bulle = std::make_unique<BullePage> (p);
+    content.addChildComponent (*bulle);
+    bulle->setBounds (0, 0, kW, kH);
+    bulle->onAdvanced = [this] { setSimple (false); };
+    simplePage = bulle.get();
+    onSimpleChanged = [this] (bool on) { audioProcessor.apvts.state.setProperty ("simple", on, nullptr); if (on) bulle->refresh(); };
+    setSimple ((bool) audioProcessor.apvts.state.getProperty ("simple", true));
     startTimerHz (30);
 }
 
@@ -83,7 +94,7 @@ void CleanEditor::layout()
 
 void CleanEditor::paintContent (juce::Graphics& g)
 {
-    paintBackgroundAndHeader (g, "Clean", {});
+    paintBackgroundAndHeader (g, "Bulle", {});
     drawPanelT (g, spectrumArea, cDn);
     drawModuleT (g, dnArea, "De-noise", cDn);
     drawModuleT (g, humArea, "De-hum", cHum);
@@ -152,6 +163,7 @@ void CleanEditor::paintDynamic (juce::Graphics& g)
 
 void CleanEditor::timerCallback()
 {
+    if (simpleOn) { bulle->tick(); return; }
     spectrum.update();
     const float prog = audioProcessor.learnProgress.load();
     learnButton.setButtonText (learnButton.getToggleState() ? "ECOUTE... " + juce::String (juce::roundToInt (prog * 100.0f)) + "%" : "LEARN");
