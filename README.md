@@ -151,25 +151,47 @@ Licence JUCE : gratuite pour un usage perso et les petits revenus. Si tu veux ve
 
 **Tchiskibidi Twist** (effet, sur ta piste instru ou le master) : pose des effets à des moments précis du morceau (tape stop, tape start, ralenti, stutter, reverse, filtres, coupure, écho, vinyle, pompe, lo-fi). Choisis un effet, glisse sur la timeline ; tout se déclenche pile sur les mesures d'Ableton, aussi à l'export. « Saupoudrer » en place tout seul aux fins de phrases.
 
-## Tchiskibidi Botanica (STYLE) : mode d'emploi
+## Les plugins STYLE : Botanica, West Coast, R&B, Neo Soul, Trap
 
-Un « plugin de style » : il joue tout un petit groupe **nature + glitch hop** avec le tempo d'Ableton et **suit tes accords**.
+Chaque plugin STYLE est un petit groupe qui joue **dans un style précis**, avec le tempo d'Ableton, et qui **suit tes accords**.
 Tous les sons sont fabriqués par le plugin (aucun sample).
 
-1. Crée une **piste MIDI** et mets **Tchiskibidi Botanica** dessus (dans les instruments).
+| Plugin | Le style | Ses 6 instruments |
+|---|---|---|
+| **Tchiskibidi Botanica** | nature + glitch hop | Batterie bois, Basse wobble, Kalimba, Souffle, Graines, Nature (pluie, oiseaux, ruisseau, nuit) |
+| **Tchiskibidi West Coast** | G-funk | Batterie, Basse moog, Keys (rhodes, clavi…), Cordes, Percus, Lead (sifflement, talkbox…) |
+| **Tchiskibidi RnB** | R&B moderne / 90s | Batterie, Basse, Piano, Nappes, Percus, Voix découpées |
+| **Tchiskibidi Neo Soul** | soul jazzy, à la Dilla | Batterie, Basse ronde, Keys (rhodes, wurli…), Nappes, Percus, Mélodie (vinyle, flûte, vibraphone) |
+| **Tchiskibidi Trap** | trap / drill | Batterie (rolls de charley), 808, Mélodie sombre, Nappes, Percus, FX (montées, reverse, impacts) |
+
+### Démarrer
+
+1. Crée une **piste MIDI** et mets le plugin dessus (il est rangé avec les instruments).
 2. Donne-lui tes accords, au choix :
-   - dans la piste Botanica, menu **MIDI From** : choisis ta piste d'accords (piano…), et mets **Monitor** sur **In** ;
-   - ou ouvre **Tchiskibidi Supernova** dans ton projet : Botanica suit ses accords tout seul.
-   Sans accords, il joue en Do m7. En haut à droite, il affiche l'accord qu'il entend.
-3. Lance la lecture d'Ableton : ça joue. Le bouton **Faire pousser** le fait jouer sans lancer Ableton (pour essayer).
+   - dans sa piste, menu **MIDI From** : choisis ta piste d'accords, et mets **Monitor** sur **In** ;
+   - ou ouvre **Tchiskibidi Supernova** : le plugin suit ses accords tout seul.
+   En haut à droite, il affiche l'accord qu'il entend.
+3. Lance la lecture d'Ableton : ça joue. Le bouton **▶ ÉCOUTER** le fait jouer sans lancer Ableton, pour essayer.
 
-| Réglage | Ce qu'il fait |
-|---|---|
-| **Combien de nature ?** | *Une graine* : juste des petites percus bois, kalimba et nature autour de ta musique. *Une pousse* : tout le groupe. *Une forêt* : plus dense, plus de notes, plus de glitch. |
-| **Les espèces** (clique pour allumer/éteindre) | *Batterie* (kick, caisse claire cassée, clics de bois), *Basse* wobble, *Kalimba* sur tes accords, *Souffle* (nappes), *Glitch* (coupures qui bégaient + son dégradé), *Nature* (pluie, gouttes, oiseaux). |
-| **MOUSSE** | Côté organique : son plus doux et chaud, plus d'espace (réverb) et plus de nature. |
-| **GLITCH** | Quantité de coupures/bégaiements et de son dégradé. |
-| **WOBBLE** | Force du « wouwou » de la basse. |
-| **VOLUME** | Volume de sortie. |
+**Passe la souris sur n'importe quel bouton : la barre du bas explique ce qu'il fait.**
 
-Double-clic sur un bouton rond = valeur par défaut. La fenêtre peut être agrandie par le coin.
+### Les réglages
+
+- **Combien de style ?** : *une touche* (juste des détails autour de ta musique), *moitié-moitié* (tout le groupe), *à fond* (plus dense).
+- **Les 3 gros boutons** (leur nom change selon le style) :
+  - le 1er règle le **groove** (le balancement ; en Trap : la quantité de rolls de charley) ;
+  - le 2e règle l'**ambiance** (son plus chaud ou sombre, plus d'espace) ;
+  - le 3e est l'**effet signature** du style : GLITCH (Botanica), FUNK = wah (West Coast), VELOURS = chorus soyeux (R&B),
+    RETARD = jeu en retard façon Dilla + bande qui ondule (Neo Soul), SATURE = 808 saturée + nappes qui respirent (Trap).
+- **Chaque instrument a sa carte** : le rond pour l'allumer/éteindre, les flèches ◀ ▶ pour choisir parmi **4 sons**,
+  **VOLUME** et **DENSITÉ** (plus ou moins de notes).
+- **NOUVELLE VARIATION** : change les rythmes et les mélodies, avec les mêmes sons.
+
+### Exporter en stems (glisser-déposer)
+
+- Choisis **WAV** (le son) ou **MIDI** (les notes, pour les jouer avec tes propres sons).
+- Attrape le bouton **⠿** d'une carte et lâche-le sur une piste d'Ableton : tu obtiens cet instrument seul, 8 mesures au tempo du projet.
+- **GLISSER TOUS LES STEMS** : un fichier par instrument allumé. Maintiens **Cmd** en lâchant pour avoir une piste par fichier.
+- Les fichiers sont rangés dans *Musique / Tchiskibidi / Stems*.
+
+Double-clic sur un bouton = valeur par défaut. La fenêtre s'agrandit par le coin.

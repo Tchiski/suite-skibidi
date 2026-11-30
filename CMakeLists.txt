@@ -39,4 +39,8 @@ add_subdirectory(Plugins/Synth)
 add_subdirectory(Plugins/Basse)
 add_subdirectory(Plugins/Twist)
 add_subdirectory(Plugins/Botanica)
+add_subdirectory(Plugins/WestCoast)
+add_subdirectory(Plugins/Rnb)
+add_subdirectory(Plugins/NeoSoul)
+add_subdirectory(Plugins/Trap)
 # Next ones: add_subdirectory(Plugins/Distortion), Plugins/Filter, ...

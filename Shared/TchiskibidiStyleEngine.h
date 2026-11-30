@@ -1,0 +1,840 @@
+#pragma once
+
+// Tchiskibidi STYLE plugins: the band. Plays with the host tempo, follows the chords it is
+// given, one rhythm/melody "brain" per style. Six instruments, each with its own sound choice,
+// volume and density, three big style knobs (groove, ambiance, signature) and a variation seed.
+// The same engine renders the stems offline (WAV) and records the notes (MIDI).
+
+#include "TchiskibidiStyleDefs.h"
+
+namespace tstyle
+{
+struct ChordSource
+{
+    virtual ~ChordSource() = default;
+    virtual void chordAt (long step, int& mask, int& root) = 0;   // 12-bit pitch classes, root 0..11
+};
+
+struct Settings
+{
+    std::array<bool, kLayers> on { { true, true, true, true, true, true } };
+    std::array<int, kLayers> sound {};
+    std::array<float, kLayers> vol { { 0.7f, 0.7f, 0.7f, 0.7f, 0.7f, 0.7f } };
+    std::array<float, kLayers> dens { { 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f } };
+    int dose = 1;
+    std::array<float, 3> macro { { 0.5f, 0.5f, 0.4f } };
+    float volume = 0.8f;
+    int seed = 0;
+};
+
+struct NoteRec { int layer; int pitch; float vel; double startQ, lenQ; };
+
+class Engine
+{
+public:
+    explicit Engine (StyleId s) : id (s), def (&styleDef (s)) {}
+
+    const StyleId id;
+    const StyleDef* def;
+    Settings settings;
+    ChordSource* chords = nullptr;
+    std::vector<NoteRec>* recorder = nullptr;     // offline only (MIDI export)
+    std::atomic<float> flash { 0.0f }, level { 0.0f };
+    std::array<std::atomic<float>, kLayers> layerLevel {};
+
+    void prepare (double sampleRate, int maxBlock)
+    {
+        sr = (float) sampleRate; isr = 1.0f / sr;
+        block = juce::jmax (16, maxBlock);
+        for (auto* b : { &dryL, &dryR, &sendL, &sendR }) b->assign ((size_t) block, 0.0f);
+        stLen = (int) (sr * 4.0f);
+        stL.assign ((size_t) stLen, 0.0f); stR.assign ((size_t) stLen, 0.0f);
+        chLen = 4096; chL.assign ((size_t) chLen, 0.0f); chR.assign ((size_t) chLen, 0.0f);
+        wowLen = 2048; wowL.assign ((size_t) wowLen, 0.0f); wowR.assign ((size_t) wowLen, 0.0f);
+        wpos = chPos = wowPos = 0; stutRemaining = 0;
+        bass.prepare (sr); lead.prepare (sr);
+        for (auto& k : keys) k.prepare (sr);
+        for (auto& k : fxKeys) k.prepare (sr);
+        for (auto& p : pad) p.prepare (sr);
+        rainHp.set (1500.0f, 0.7f, sr); rainLp.set (7000.0f, 0.7f, sr); hissHp.set (4000.0f, 0.7f, sr);
+        wahF.reset();
+        reverb.setSampleRate (sampleRate); reverb.reset();
+        lastStep = -1000000; qn = 0; padEnv = 0; toneL = toneR = 0; volSm = settings.volume;
+        padAttack = 1.0f - std::exp (-1.0f / (1.2f * sr));
+        padRelease = 1.0f - std::exp (-1.0f / (0.8f * sr));
+        for (auto& g : gainSm) g = 0.0f;
+        for (auto& l : layerLevel) l = 0.0f;
+        lastAmb = -1.0f; lastSig = -1.0f;
+        updateReverb();
+    }
+
+    // n <= maxBlock; ppq = host position of the first sample
+    void process (float* outL, float* outR, int n, double ppq, double bpm, bool playing)
+    {
+        n = juce::jmin (n, block);
+        bpm = juce::jlimit (40.0, 240.0, bpm);
+        const double qPerSample = bpm / 60.0 / sr;
+        stepSamples = sr / ((float) (bpm / 60.0 * 4.0));
+        quarterHz = (float) (bpm / 60.0);
+        updateReverb();
+
+        if (! playing && wasPlaying) { bass.noteOff(); lead.noteOff(); for (auto& k : keys) k.release(); for (auto& k : fxKeys) k.release(); lastStep = -1000000; qn = 0; }
+        wasPlaying = playing;
+
+        const auto& s = settings;
+        const float amb = s.macro[1], sig = s.macro[2];
+        swing = id == StyleId::Trap ? 0.0f : s.macro[0] * def->swingMax;
+        const float padTarget = (playing && s.on[3]) ? (s.dose == 0 ? 0.55f : 1.0f) : 0.0f;
+        const bool ambient5 = playing && s.on[5] && (id == StyleId::Botanica || id == StyleId::NeoSoul);
+        const float ambLvl = 0.5f + 1.0f * amb;
+        const float late = id == StyleId::NeoSoul ? sig * 0.04f * sr : 0.0f;
+        lateSamples = (int) late;
+        float layerPeak[kLayers] {};
+
+        for (int i = 0; i < n; ++i)
+        {
+            nowQ = ppq + (double) i * qPerSample;
+            if (playing)
+            {
+                const double pos = nowQ * 4.0;
+                stepPos = pos;
+                const long st = (long) std::floor (pos);
+                const float frac = (float) (pos - (double) st);
+                if (st < lastStep) lastStep = st - 1;
+                if (st > lastStep && ((st & 1) == 0 || frac >= swing)) { lastStep = st; onStep (st); }
+            }
+            // scheduled events (flams, rolls, late notes, note offs)
+            for (int e = 0; e < qn;)
+            {
+                if (--q[(size_t) e].delay <= 0) { fire (q[(size_t) e]); q[(size_t) e] = q[(size_t) --qn]; }
+                else ++e;
+            }
+
+            float L[kLayers] {}, R[kLayers] {};
+            // 0 drums
+            {
+                const float k = kick.tick (isr) * 0.95f;
+                const float sn = snare.tick (isr) * 0.55f + clap.tick (isr) * 0.45f;
+                const float h = hat.tick (isr) * 0.3f;
+                L[0] = k + sn + h * (1.0f - hatPan); R[0] = k + sn + h * hatPan;
+            }
+            // 1 bass
+            {
+                const float b = bass.tick (isr, id == StyleId::Trap ? sig * 1.2f : 0.0f) * 0.62f;
+                L[1] = b; R[1] = b;
+            }
+            // 2 keys
+            for (auto& kv : keys) { const float x = kv.tick (isr) * 0.26f; L[2] += x * (1.0f - kv.pan); R[2] += x * kv.pan; }
+            // 3 pads
+            padEnv += (padTarget - padEnv) * (padTarget > padEnv ? padAttack : padRelease);
+            if (padEnv > 1.0e-4f)
+            {
+                const auto& pv = def->pads[(size_t) juce::jlimit (0, kSounds - 1, s.sound[3])];
+                for (size_t v = 0; v < pad.size(); ++v)
+                {
+                    const float x = pad[v].tick (pv.model, pv.bright, sr, isr) * padEnv * 0.11f;
+                    const float pn = (v & 1) ? 0.7f : 0.3f;
+                    L[3] += x * (1.0f - pn); R[3] += x * pn;
+                }
+            }
+            // 4 percussion
+            for (auto& pc : percs) { const float x = pc.tick (isr) * 0.32f; L[4] += x * (1.0f - pc.pan); R[4] += x * pc.pan; }
+            // 5 lead / fx / nature
+            {
+                const float wahA = id == StyleId::WestCoast ? sig : 0.0f;
+                const float x = lead.tick (sr, isr, wahA) * 0.3f;
+                L[5] += x * 0.55f; R[5] += x * 0.45f;
+                for (auto& kv : fxKeys) { const float y = kv.tick (isr) * 0.22f * (1.0f + 0.25f * std::sin (kTwoPi * 5.0f * (float) nowQ)); L[5] += y * (1.0f - kv.pan); R[5] += y * kv.pan; }
+                const float sw = sweep.tick (sr, isr) * 0.35f + sweep2.tick (sr, isr) * 0.3f;
+                L[5] += sw; R[5] += sw;
+                if (ambient5) ambience (L[5], R[5], ambLvl);
+                const float bd = bird.tick (isr) * 0.07f * ambLvl;
+                for (auto& dp : drops) { const float y = dp.tick (isr) * ambLvl; L[5] += y * 0.6f; R[5] += y * 0.4f; }
+                L[5] += bd * (1.0f - birdPan); R[5] += bd * birdPan;
+            }
+
+            // signatures that live on the instruments
+            if (id == StyleId::WestCoast && sig > 0.01f)
+            {
+                const float w = 0.5f - 0.5f * std::cos (kTwoPi * (float) (stepPos * 0.5));
+                if (--wahCount <= 0) { wahCount = 16; wahF.set (350.0f + 2600.0f * w, 3.5f, sr); wahF2.set (350.0f + 2600.0f * w, 3.5f, sr); }
+                const float a = sig * 0.85f;
+                L[2] = L[2] * (1.0f - a) + wahF.tick (L[2]).bp * a * 2.0f;
+                R[2] = R[2] * (1.0f - a) + wahF2.tick (R[2]).bp * a * 2.0f;
+            }
+            if (id == StyleId::Trap && sig > 0.01f)
+            {
+                const float duck = 1.0f - juce::jmin (0.85f, sig * 0.7f * kick.env());
+                L[3] *= duck; R[3] *= duck; L[2] *= duck; R[2] *= duck;
+            }
+            float dl = 0, dr = 0, sl = 0, srr = 0, chIn = 0, chInR = 0;
+            static const float sendAmt[kLayers] = { 0.1f, 0.0f, 0.4f, 0.55f, 0.3f, 0.55f };
+            for (int l = 0; l < kLayers; ++l)
+            {
+                const float target = s.on[(size_t) l] ? s.vol[(size_t) l] * s.vol[(size_t) l] * 2.0f : 0.0f;
+                gainSm[(size_t) l] += (target - gainSm[(size_t) l]) * 0.002f;
+                const float g = gainSm[(size_t) l];
+                const float xl = L[l] * g, xr = R[l] * g;
+                layerPeak[l] = juce::jmax (layerPeak[l], std::abs (xl), std::abs (xr));
+                dl += xl; dr += xr;
+                float send = sendAmt[l];
+                if (id == StyleId::Rnb && (l == 2 || l == 3 || l == 5)) send += sig * 0.3f;
+                sl += xl * send; srr += xr * send;
+                if (l == 2 || l == 3 || l == 5) { chIn += xl; chInR += xr; }
+            }
+            // R&B: chorus on piano + pads + voices
+            if (id == StyleId::Rnb && sig > 0.01f)
+            {
+                chL[(size_t) chPos] = chIn; chR[(size_t) chPos] = chInR;
+                chorusPh = wrap01 (chorusPh + 0.45f * isr);
+                const float dly = (0.012f + 0.004f * sine (chorusPh)) * sr, dry2 = (0.012f + 0.004f * sine (wrap01 (chorusPh + 0.25f))) * sr;
+                const float a2 = sig * 0.55f;
+                const float cl = readFrac (chL, chLen, chPos, dly) * a2, cr = readFrac (chR, chLen, chPos, dry2) * a2;
+                chPos = (chPos + 1) % chLen;
+                dl += cl; dr += cr; sl += cl * 0.5f; srr += cr * 0.5f;
+            }
+            dryL[(size_t) i] = dl; dryR[(size_t) i] = dr; sendL[(size_t) i] = sl; sendR[(size_t) i] = srr;
+        }
+
+        reverb.processStereo (sendL.data(), sendR.data(), n);
+
+        const float cut = 18000.0f - 10500.0f * amb;
+        const float a = 1.0f - std::exp (-kTwoPi * cut * isr);
+        const int fadeN = juce::jmax (8, (int) (0.002f * sr));
+        const float masterDrive = id == StyleId::Trap ? 1.0f + 2.0f * sig : 1.1f;
+        float peak = 0.0f;
+        for (int i = 0; i < n; ++i)
+        {
+            const float trim = id == StyleId::Trap ? 0.5f : 1.0f;
+            float l = (dryL[(size_t) i] + sendL[(size_t) i]) * trim;
+            float r = (dryR[(size_t) i] + sendR[(size_t) i]) * trim;
+            toneL += (l - toneL) * a; toneR += (r - toneR) * a;
+            l = toneL; r = toneR;
+            // Neo Soul: old tape wobble
+            if (id == StyleId::NeoSoul && sig > 0.01f)
+            {
+                wowL[(size_t) wowPos] = l; wowR[(size_t) wowPos] = r;
+                wowPh = wrap01 (wowPh + 0.6f * isr);
+                const float d = (0.006f + sig * 0.0018f * sine (wowPh)) * sr;
+                l = readFrac (wowL, wowLen, wowPos, d); r = readFrac (wowR, wowLen, wowPos, d);
+                wowPos = (wowPos + 1) % wowLen;
+            }
+            // Botanica: glitch stutter
+            stL[(size_t) wpos] = l; stR[(size_t) wpos] = r;
+            if (stutRemaining > 0)
+            {
+                const int p = stutK % stutSeg;
+                const int idx = (stutStart + p) % stLen;
+                float fade = 1.0f;
+                if (p < fadeN) fade = (float) p / (float) fadeN;
+                else if (stutSeg - p < fadeN) fade = (float) (stutSeg - p) / (float) fadeN;
+                float wl = stL[(size_t) idx] * fade, wr = stR[(size_t) idx] * fade;
+                if (stutCrush > 0.01f) { const float qq = 4.0f + 28.0f * (1.0f - stutCrush); wl = std::round (wl * qq) / qq; wr = std::round (wr * qq) / qq; }
+                const float edge = juce::jmin (1.0f, (float) juce::jmin (stutK, stutRemaining) / (float) fadeN);
+                l = l * (1.0f - edge) + wl * edge; r = r * (1.0f - edge) + wr * edge;
+                ++stutK; --stutRemaining;
+            }
+            wpos = (wpos + 1) % stLen;
+            volSm += (settings.volume - volSm) * 0.0015f;
+            l = std::tanh (l * volSm * masterDrive) / (id == StyleId::Trap ? std::tanh (masterDrive) * 1.1f : 1.0f);
+            r = std::tanh (r * volSm * masterDrive) / (id == StyleId::Trap ? std::tanh (masterDrive) * 1.1f : 1.0f);
+            if (! std::isfinite (l)) l = 0.0f;
+            if (! std::isfinite (r)) r = 0.0f;
+            outL[i] = l; outR[i] = r;
+            peak = juce::jmax (peak, std::abs (l), std::abs (r));
+        }
+        level = peak;
+        for (int l = 0; l < kLayers; ++l) layerLevel[(size_t) l] = juce::jmax (layerPeak[l], layerLevel[(size_t) l].load() * 0.8f);
+    }
+
+private:
+    //==========================================================================
+    enum Type : uint8_t { KICK, SNARE, CLAP, HAT, BASS_ON, BASS_OFF, KEY_ON, KEY_OFF, PERC, LEAD_ON, LEAD_OFF, FXKEY_ON, SWEEP, SWEEP2, BIRD, DROP };
+    struct Ev { int delay; uint8_t type; float a, b, c; int len; };
+
+    float sr = 44100.0f, isr = 1.0f / 44100.0f, stepSamples = 5000.0f, quarterHz = 2.0f, swing = 0.0f;
+    int block = 512, lateSamples = 0;
+    long lastStep = -1000000;
+    bool wasPlaying = false;
+    double nowQ = 0.0, stepPos = 0.0;
+
+    std::array<Ev, 192> q {}; int qn = 0;
+
+    KickV kick; SnareV snare, clap; HatV hat; float hatPan = 0.5f;
+    BassV bass;
+    std::array<KeyV, 8> keys; int nextKey = 0;
+    std::array<KeyV, 4> fxKeys; int nextFxKey = 0;
+    std::array<PadV, 4> pad; float padEnv = 0, padAttack = 0, padRelease = 0;
+    std::array<PercV, 3> percs; int nextPerc = 0;
+    LeadV lead; int leadIdx = 2;
+    SweepV sweep, sweep2;
+    Bird bird; float birdPan = 0.5f;
+    std::array<Ping, 3> drops; int nextDrop = 0;
+    Noise noise { 1234u }; SVF rainHp, rainLp, hissHp; float rainPh = 0, rainZ = 0, crackleZ = 0;
+    SVF wahF, wahF2; int wahCount = 0;
+    std::vector<float> chL, chR; int chLen = 1, chPos = 0; float chorusPh = 0;
+    std::vector<float> wowL, wowR; int wowLen = 1, wowPos = 0; float wowPh = 0;
+    juce::Reverb reverb; float lastAmb = -1, lastSig = -1;
+    std::vector<float> dryL, dryR, sendL, sendR;
+    std::array<float, kLayers> gainSm {};
+    float toneL = 0, toneR = 0, volSm = 0.8f;
+    std::vector<float> stL, stR;
+    int stLen = 1, wpos = 0, stutStart = 0, stutSeg = 1, stutK = 0, stutRemaining = 0;
+    float stutCrush = 0;
+
+    static float readFrac (const std::vector<float>& b, int len, int pos, float delay)
+    {
+        float rp = (float) pos - delay;
+        while (rp < 0.0f) rp += (float) len;
+        const int i0 = (int) rp; const float t = rp - (float) i0;
+        return b[(size_t) (i0 % len)] * (1.0f - t) + b[(size_t) ((i0 + 1) % len)] * t;
+    }
+
+    void updateReverb()
+    {
+        const float amb = settings.macro[1], sig = id == StyleId::Rnb ? settings.macro[2] : 0.0f;
+        if (std::abs (amb - lastAmb) < 0.005f && std::abs (sig - lastSig) < 0.005f) return;
+        lastAmb = amb; lastSig = sig;
+        juce::Reverb::Parameters p;
+        p.roomSize = juce::jmin (0.85f, 0.35f + 0.4f * amb + 0.1f * sig);
+        p.damping = 0.6f;
+        p.wetLevel = 0.3f + 0.45f * amb;
+        p.dryLevel = 0.0f;
+        p.width = 1.0f;
+        reverb.setParameters (p);
+    }
+
+    // continuous textures of layer 5 (Botanica nature, Neo Soul vinyl / tape)
+    void ambience (float& l, float& r, float lvl)
+    {
+        const int kind = def->fx[(size_t) juce::jlimit (0, kSounds - 1, settings.sound[5])].kind;
+        if (id == StyleId::Botanica)
+        {
+            const float amount = kind == 0 ? 1.0f : kind == 1 ? 0.35f : kind == 2 ? 0.6f : 0.25f;
+            rainPh = wrap01 (rainPh + 0.07f * isr);
+            const float amp = (0.6f + 0.4f * sine (rainPh)) * 0.03f * lvl * amount;
+            float x = rainLp.tick (rainHp.tick (noise.next()).hp).lp;
+            if (kind == 2) x = rainLp.tick (noise.next() * 0.5f).lp * 2.0f;   // water: darker
+            const float y = rainZ; rainZ = x;
+            l += x * amp; r += (0.8f * y + 0.2f * x) * amp;
+            const float dropRate = kind == 0 ? 4.0f : kind == 2 ? 9.0f : 1.0f;
+            if (noise.uni() < dropRate * isr * lvl)
+            {
+                auto& d = drops[(size_t) nextDrop]; nextDrop = (nextDrop + 1) % (int) drops.size();
+                if (kind == 2) d.trig (350.0f + 900.0f * noise.uni(), 1.5f, 40.0f, 80.0f, 0.2f, 0.18f, sr, 3.0f);   // bubbles go up
+                else d.trig (2400.0f + 2600.0f * noise.uni(), 1.47f, 140.0f, 320.0f, 0.3f, 0.12f, sr);
+            }
+        }
+        else // Neo Soul
+        {
+            if (kind == 0 || kind == 3)
+            {
+                const float hiss = hissHp.tick (noise.next()).hp * (kind == 3 ? 0.03f : 0.012f) * lvl;
+                float c = 0.0f;
+                if (kind == 0 && noise.uni() < 7.0f * isr * lvl) crackleZ = (noise.uni() < 0.5f ? 1.0f : -1.0f) * (0.05f + 0.15f * noise.uni());
+                c = crackleZ; crackleZ *= 0.55f;
+                l += hiss + c; r += hiss * 0.9f + c * 0.8f;
+            }
+        }
+    }
+
+    void push (Type t, int delay, float a, float b = 0, float c = 0, int len = 0)
+    {
+        if (qn >= (int) q.size()) return;
+        q[(size_t) qn++] = { juce::jmax (1, delay), t, a, b, c, len };
+    }
+
+    void record (int layer, int pitch, float vel, int lenSteps, int delaySamples)
+    {
+        if (recorder == nullptr) return;
+        const double start = nowQ + (double) delaySamples / (double) sr * (double) quarterHz;
+        recorder->push_back ({ layer, pitch, vel, start, juce::jmax (1, lenSteps) * 0.25 });
+    }
+
+    const DrumKit& kit() const { return def->kits[(size_t) juce::jlimit (0, kSounds - 1, settings.sound[0])]; }
+
+    void fire (const Ev& e)
+    {
+        const auto& s = settings;
+        switch (e.type)
+        {
+            case KICK: kick.trig (kit().kick, e.a, sr); break;
+            case SNARE:
+            {
+                const float crush = id == StyleId::Botanica ? 0.1f + 0.6f * s.macro[2] : 0.0f;
+                snare.trig (kit().snare, e.a, crush, sr);
+                if (kit().clapLayer >= 0) clap.trig ({ 1, 0, 1300, 13, 1.0f }, e.a * 0.8f, 0.0f, sr);
+                break;
+            }
+            case CLAP: clap.trig ({ 1, 0, 1300, 13, 1.0f }, e.a, 0.0f, sr); break;
+            case HAT: hat.trig (kit().hat, e.a, e.b > 0.5f ? 0.25f : 1.0f, sr); hatPan = e.c; break;
+            case BASS_ON:
+            {
+                const auto& bv = def->bass[(size_t) juce::jlimit (0, kSounds - 1, s.sound[1])];
+                bass.noteOn (bv.p, e.b, e.c, sr);
+                break;
+            }
+            case BASS_OFF: bass.noteOff(); break;
+            case KEY_ON:
+            {
+                const auto& kv = def->keys[(size_t) juce::jlimit (0, kSounds - 1, s.sound[2])];
+                auto& v = keys[(size_t) nextKey]; nextKey = (nextKey + 1) % (int) keys.size();
+                v.trig (kv.p, e.b, e.a, e.c, sr);
+                if (e.len > 0) push (KEY_OFF, e.len, 0, e.b);
+                break;
+            }
+            case KEY_OFF: for (auto& k : keys) if (std::abs (k.f - mtof (e.b)) < 0.5f) k.release(); break;
+            case PERC:
+            {
+                const auto& pv = def->percs[(size_t) juce::jlimit (0, kSounds - 1, s.sound[4])];
+                auto& v = percs[(size_t) nextPerc]; nextPerc = (nextPerc + 1) % (int) percs.size();
+                v.trig (pv.model, e.a, pv.tone * (e.b > 0.0f ? e.b : 1.0f), e.c, sr);
+                break;
+            }
+            case LEAD_ON: lead.noteOn ((int) e.c, e.b, e.a, e.c >= 5.0f ? 0.02f : 0.07f, sr, e.len < 0); break;
+            case LEAD_OFF: lead.noteOff(); break;
+            case FXKEY_ON:
+            {
+                auto& v = fxKeys[(size_t) nextFxKey]; nextFxKey = (nextFxKey + 1) % (int) fxKeys.size();
+                v.trig ({ 3, 1.0f, 0.3f }, e.b, e.a, e.c, sr);
+                break;
+            }
+            case SWEEP: sweep.trig ((int) e.b, e.c, e.a); break;
+            case SWEEP2: sweep2.trig ((int) e.b, e.c, e.a); break;
+            case BIRD: bird.trig (e.b, e.c, juce::jmax (1, e.len), e.a); birdPan = 0.2f + 0.6f * noise.uni(); break;
+            default: break;
+        }
+    }
+
+    // ---------- helpers used by the style brains ----------
+    struct Chord { int pcs[12]; int count = 0; int root = 0; int mask = 0; };
+    Chord chordAt (long step)
+    {
+        Chord c;
+        int mask = 0, root = 0;
+        if (chords != nullptr) chords->chordAt (step, mask, root);
+        if (mask == 0) { mask = def->defaultMask; root = def->defaultRoot; }
+        c.mask = mask; c.root = root;
+        for (int i = 0; i < 12; ++i) if (mask & (1 << ((root + i) % 12))) c.pcs[c.count++] = (root + i) % 12;
+        if (c.count == 0) { c.pcs[0] = root; c.count = 1; }
+        return c;
+    }
+    static int near (int pc, int base) { return base + ((pc - base % 12 + 24) % 12); }   // pitch of class pc at or above base
+    // chord tone k (k can go above count: next octaves), starting from the root at/above base
+    static int tone (const Chord& c, int k, int base)
+    {
+        const int r = near (c.root, base);
+        const int oct = k / c.count, idx = k % c.count;
+        return r + ((c.pcs[idx] - c.root + 12) % 12) + 12 * oct;
+    }
+    float rr (long bar, int st, int k) const { return rnd (bar * 31 + (long) settings.seed * 7919, st * 17 + k); }
+    int variant() const { return (int) (hash32 ((uint32_t) settings.seed * 2654435761u + 7u) % 3u); }
+    float doseMul() const { return settings.dose == 0 ? 0.55f : settings.dose == 1 ? 1.0f : 1.45f; }
+    float dens (int layer) const { return juce::jlimit (0.0f, 1.6f, settings.dens[(size_t) layer] * 2.0f * doseMul()); }
+
+    void kickAt (float v, int d = 0)  { push (KICK, d, v); record (0, 36, v, 1, d); }
+    void snareAt (float v, int d = 0) { push (SNARE, d + (id == StyleId::NeoSoul ? lateSamples : 0), v); record (0, 38, v, 1, d); }
+    void clapAt (float v, int d = 0)  { push (CLAP, d, v); record (0, 39, v, 1, d); }
+    void hatAt (float v, bool open = false, int d = 0) { push (HAT, d, v, open ? 1.0f : 0.0f, 0.35f + 0.3f * noise.uni()); record (0, open ? 46 : 42, v, 1, d); }
+    void hatRoll (int count, float v)
+    {
+        const int gap = (int) (stepSamples / (float) count);
+        for (int k = 0; k < count; ++k) hatAt (v * (0.7f + 0.3f * (float) k / (float) count), false, 1 + k * gap);
+    }
+    void bassAt (int pitch, int lenSteps, float rateQ = 2.0f, int d = 0)
+    {
+        if (id == StyleId::NeoSoul) d += (int) ((float) lateSamples * 0.6f);
+        push (BASS_ON, d, 0.9f, (float) pitch, quarterHz * rateQ);
+        push (BASS_OFF, d + (int) (stepSamples * (float) lenSteps) - 32, 0);
+        record (1, pitch, 0.9f, lenSteps, d);
+    }
+    void keyAt (int pitch, float vel, int lenSteps, float pan, int d = 0)
+    {
+        if (id == StyleId::NeoSoul) d += (int) ((float) lateSamples * 0.8f);
+        push (KEY_ON, d, vel, (float) pitch, pan, (int) (stepSamples * (float) lenSteps));
+        record (2, pitch, vel, lenSteps, d);
+    }
+    void percAt (float vel, int gm, float toneMul = 1.0f, int d = 0) { push (PERC, d, vel, toneMul, 0.2f + 0.6f * noise.uni()); record (4, gm, vel, 1, d); }
+    void leadAt (int model, int pitch, float vel, int lenSteps, int d = 0, bool reverseSwell = false)
+    {
+        push (LEAD_ON, d, vel, (float) pitch, (float) model, reverseSwell ? -1 : 0);
+        push (LEAD_OFF, d + (int) (stepSamples * (float) lenSteps) - 64, 0);
+        record (5, pitch, vel, lenSteps, d);
+    }
+
+    void padFollow (const Chord& c, long bar, int st)
+    {
+        for (int v = 0; v < 4; ++v)
+            pad[(size_t) v].tf = mtof ((float) (v < c.count ? near (c.pcs[v], 55) : near (c.root, 55) + 12 * ((v - c.count) % 2 + 1)));
+        if (st == 0 && settings.on[3])
+            for (int v = 0; v < juce::jmin (4, c.count); ++v) record (3, near (c.pcs[v], 55), 0.6f, 16, 0);
+        juce::ignoreUnused (bar);
+    }
+
+    //==========================================================================
+    void onStep (long s)
+    {
+        const long bar = (long) std::floor ((double) s / 16.0);
+        const int st = (int) (s - bar * 16);
+        const Chord c = chordAt (s);
+        padFollow (c, bar, st);
+        switch (id)
+        {
+            case StyleId::Botanica:  stepBotanica (bar, st, c); break;
+            case StyleId::WestCoast: stepWestCoast (bar, st, c); break;
+            case StyleId::Rnb:       stepRnb (bar, st, c); break;
+            case StyleId::NeoSoul:   stepNeoSoul (bar, st, c); break;
+            case StyleId::Trap:      stepTrap (bar, st, c); break;
+        }
+    }
+
+    // shared bits ---------------------------------------------------------------
+    void glitchMaybe (long bar, int st)
+    {
+        const float g = settings.macro[2];
+        if (g < 0.01f || stutRemaining > 0) return;
+        const float p = g * doseMul() * 0.8f * (st >= 12 ? 0.4f : 0.07f);
+        if (rr (bar, st, 500) < p)
+        {
+            stutSeg = juce::jmax (64, (int) (stepSamples * (rr (bar, st, 510) < 0.5f ? 0.5f : 0.25f)));
+            stutRemaining = (int) (stepSamples * (rr (bar, st, 520) < 0.6f ? 1.0f : 2.0f));
+            stutStart = (wpos - stutSeg + stLen) % stLen;
+            stutK = 0; stutCrush = g * 0.8f;
+            flash = 1.0f;
+        }
+    }
+    // melodic line that walks on the chord tones
+    int walk (const Chord& c, long bar, int st, int base, int span)
+    {
+        const float r = rr (bar, st, 700);
+        const int step = r < 0.3f ? -1 : r < 0.55f ? 1 : r < 0.75f ? 0 : r < 0.9f ? 2 : -2;
+        leadIdx = juce::jlimit (0, span - 1, leadIdx + step);
+        return tone (c, leadIdx, base);
+    }
+
+    //================================================================= BOTANICA
+    void stepBotanica (long bar, int st, const Chord& c)
+    {
+        const auto& s = settings; const int dose = s.dose;
+        if (s.on[0])
+        {
+            const float d = dens (0);
+            if (dose >= 1)
+            {
+                if (st == 0) kickAt (0.95f);
+                if (st == 10) kickAt (0.8f);
+                if (st == 7 && rr (bar, 7, 1) < 0.35f * d + (bar & 1) * 0.2f) kickAt (0.7f);
+                if (st == 4 || st == 12) snareAt (0.9f);
+                else if ((st == 7 || st == 15) && rr (bar, st, 30) < 0.3f * d) snareAt (0.28f);
+                else if ((bar & 3) == 3 && st >= 13) snareAt (0.35f + 0.15f * (float) (st - 13));
+            }
+            if ((st & 1) == 0) { if (rr (bar, st, 50) < (dose == 0 ? 0.45f : 0.6f + 0.4f * d)) hatAt ((st % 4 == 2) ? 0.6f : 0.38f); }
+            else if (rr (bar, st, 60) < 0.25f * d) hatAt (0.22f);
+        }
+        if (s.on[1] && dose >= 1)
+        {
+            struct N { int start, len; float rate; int up; };
+            static const N calm[] = { { 0, 6, 2, 0 }, { 8, 4, 3, 0 }, { 12, 3, 4, 0 } };
+            static const N busy[] = { { 0, 3, 2, 0 }, { 3, 3, 4, 0 }, { 6, 2, 3, 1 }, { 8, 4, 2, 0 }, { 12, 2, 4, 0 }, { 14, 2, 6, 1 } };
+            const bool many = dens (1) > 1.1f || (variant() == 1 && dens (1) > 0.7f);
+            const N* pat = many ? busy : calm; const int cnt = many ? 6 : 3;
+            for (int i = 0; i < cnt; ++i)
+                if (pat[i].start == st)
+                    bassAt (near (c.root, 33) + 12 * pat[i].up, pat[i].len, ((bar & 1) && i == cnt - 1) ? 4.0f : pat[i].rate);
+        }
+        if (s.on[2])
+        {
+            float p = (dose == 0 ? 0.28f : 0.45f) * dens (2);
+            if (st & 1) p *= dens (2) > 1.0f ? 0.45f : 0.0f;
+            if (rr (bar * 7 + 3, st, 0) < p)
+            {
+                int pitch = tone (c, (int) (rr (bar, st, 200) * (float) c.count * 1.5f), 72);
+                if (pitch > 88) pitch -= 12;
+                keyAt (pitch, 0.35f + 0.4f * rr (bar, st, 310), 3, 0.2f + 0.6f * rr (bar, st, 320));
+            }
+        }
+        if (s.on[4])
+        {
+            const auto& pv = def->percs[(size_t) juce::jlimit (0, kSounds - 1, s.sound[4])];
+            const float d = dens (4);
+            if (pv.model == 10) { if (st == 0 && (bar & 1) == 0) percAt (0.6f, 70); }
+            else if (pv.model == 3) { if ((st == 3 || st == 6 || st == 11 || st == 14) && rr (bar, st, 80) < 0.5f + 0.3f * d) percAt (0.5f, 60, st == 6 ? 1.3f : 1.0f); }
+            else if (pv.model == 5) { if ((st == 3 || st == 10) && rr (bar, st, 81) < 0.6f * d + 0.2f) percAt (0.5f, 75); }
+            else if (rr (bar, st, 82) < 0.35f * d) percAt (0.25f + 0.25f * rr (bar, st, 83), 70);
+        }
+        if (s.on[5])
+        {
+            const int kind = def->fx[(size_t) juce::jlimit (0, kSounds - 1, s.sound[5])].kind;
+            const float birdP = (kind == 1 ? 0.6f : 0.15f) * (0.5f + s.macro[1]) * dens (5);
+            if ((st == 2 || st == 9) && rr (bar, st, 400) < birdP)
+            {
+                const float f0 = 2600.0f + 1800.0f * rr (bar, st, 410);
+                push (BIRD, 1, 1.0f, f0, f0 * (rr (bar, st, 420) < 0.5f ? 1.5f : 0.7f), 2 + (int) (rr (bar, st, 430) * 3.0f));
+            }
+            if (kind == 3)
+            {
+                if (st == 0 && (bar & 1) == 0) push (SWEEP, 1, 0.7f, 4.0f, 2.5f);
+                if (st == 6 && rr (bar, st, 440) < 0.5f * dens (5)) push (SWEEP2, 1, 0.6f, 5.0f, 0.5f);
+            }
+        }
+        glitchMaybe (bar, st);
+    }
+
+    //================================================================= WEST COAST
+    void stepWestCoast (long bar, int st, const Chord& c)
+    {
+        const auto& s = settings; const int dose = s.dose; const int v = variant();
+        if (s.on[0])
+        {
+            const float d = dens (0);
+            if (dose >= 1)
+            {
+                if (st == 0) kickAt (1.0f);
+                if (st == 10) kickAt (0.85f);
+                if ((v == 0 && st == 7) || (v == 1 && st == 3) || (v == 2 && st == 11)) if (rr (bar, st, 1) < 0.6f + 0.3f * d) kickAt (0.75f);
+                if (st == 4 || st == 12) snareAt (0.95f);
+                if (st == 15 && (bar & 1) && rr (bar, st, 2) < 0.5f * d) snareAt (0.3f);
+            }
+            if ((st & 1) == 0) hatAt (st % 4 == 0 ? 0.5f : 0.4f, st == 14 && rr (bar, st, 3) < 0.6f);
+            else if (rr (bar, st, 4) < 0.45f * d) hatAt (0.22f);
+        }
+        if (s.on[1] && dose >= 1)
+        {
+            // G-funk line: root, octave pop, fifth, seventh, slide back
+            struct N { int st, len, k; };
+            static const N A[] = { { 0, 3, 0 }, { 3, 2, 3 }, { 6, 2, 2 }, { 8, 3, 0 }, { 11, 2, 1 }, { 14, 2, 3 } };
+            static const N B[] = { { 0, 6, 0 }, { 7, 1, 0 }, { 8, 3, 2 }, { 12, 2, 1 }, { 14, 2, 0 } };
+            const bool busy = dens (1) > 0.8f;
+            const N* pat = busy ? A : B; const int cnt = busy ? 6 : 5;
+            for (int i = 0; i < cnt; ++i)
+                if (pat[i].st == st) bassAt (tone (c, pat[i].k, 33), pat[i].len, 2.0f);
+        }
+        if (s.on[2])
+        {
+            const auto& kv = def->keys[(size_t) juce::jlimit (0, kSounds - 1, s.sound[2])];
+            const float d = dens (2);
+            const bool stab = kv.p.model == 6;   // clavi: short 16th stabs
+            const bool hit = stab ? ((st == 2 || st == 6 || st == 10 || st == 13) && rr (bar, st, 90) < 0.6f + 0.3f * d)
+                                  : (st == 0 || (st == 8 && d > 0.6f) || (st == 14 && rr (bar, st, 91) < 0.3f * d));
+            if (hit && (dose >= 1 || st == 0))
+                for (int k = 0; k < juce::jmin (4, c.count); ++k)
+                    keyAt (tone (c, k, 57), 0.45f, stab ? 1 : (st == 0 ? 7 : 5), 0.3f + 0.13f * (float) k);
+        }
+        if (s.on[4])
+        {
+            const auto& pv = def->percs[(size_t) juce::jlimit (0, kSounds - 1, s.sound[4])];
+            const float d = dens (4);
+            if (pv.model == 0) { if (rr (bar, st, 100) < 0.5f + 0.4f * d) percAt ((st & 1) ? 0.25f : 0.45f, 70); }
+            else if (pv.model == 1) { if (st == 4 || st == 12 || ((st & 3) == 2 && d > 0.9f)) percAt (0.55f, 54); }
+            else if (pv.model == 9) { if ((st == 4 || st == 12) || (st == 11 && rr (bar, st, 101) < 0.5f * d)) percAt (0.6f, 39); }
+            else if ((st == 2 || st == 3 || st == 7 || st == 10 || st == 14) && rr (bar, st, 102) < 0.45f + 0.3f * d) percAt (0.5f, 63, st == 3 || st == 10 ? 1.25f : 1.0f);
+        }
+        if (s.on[5])
+        {
+            const int model = def->fx[(size_t) juce::jlimit (0, kSounds - 1, s.sound[5])].kind;   // 0..3 = lead models
+            const float d = dens (5);
+            const int phrase = (int) (bar & 1);
+            struct N { int st, len; };
+            static const N A0[] = { { 0, 6 }, { 8, 4 }, { 12, 4 } }, A1[] = { { 2, 10 }, { 12, 4 } };
+            static const N B0[] = { { 0, 12 }, { 14, 2 } },          B1[] = { { 0, 6 }, { 8, 8 } };
+            const N* pat = v == 1 ? (phrase ? B1 : B0) : (phrase ? A1 : A0);
+            const int cnt = v == 1 ? 2 : (phrase ? 2 : 3);
+            const bool playThisBar = dose == 2 || (bar & 3) >= 2 || d > 1.0f;
+            if (playThisBar)
+                for (int i = 0; i < cnt; ++i)
+                    if (pat[i].st == st && rr (bar, st, 110) < 0.55f + 0.4f * d)
+                        leadAt (model, walk (c, bar, st, model == 0 ? 84 : 72, juce::jmax (3, c.count * 2)), 0.7f, pat[i].len);
+        }
+    }
+
+    //================================================================= R&B
+    void stepRnb (long bar, int st, const Chord& c)
+    {
+        const auto& s = settings; const int dose = s.dose; const int v = variant();
+        if (s.on[0])
+        {
+            const float d = dens (0);
+            const bool trapB = juce::jlimit (0, kSounds - 1, s.sound[0]) == 2;
+            if (dose >= 1)
+            {
+                if (st == 0) kickAt (0.9f);
+                if ((st == 6 && v != 2) || (st == 9 && v == 2)) if (rr (bar, st, 1) < 0.5f + 0.3f * d) kickAt (0.7f);
+                if (st == 10 && rr (bar, st, 2) < 0.7f) kickAt (0.8f);
+                if (st == 4 || st == 12) snareAt (0.85f);
+            }
+            if (trapB) { if ((st & 1) == 0) { if (st == 14 && d > 0.6f) hatRoll (3, 0.35f); else hatAt (0.4f); } }
+            else if (rr (bar, st, 3) < 0.55f + 0.4f * d) hatAt ((st & 1) ? 0.18f + 0.1f * rr (bar, st, 4) : 0.35f);
+        }
+        if (s.on[1] && dose >= 1)
+        {
+            if (st == 0) bassAt (near (c.root, 33), 7);
+            if (st == 8 && dens (1) > 0.4f) bassAt (near (c.root, 33), 3);
+            if (st == 11 && dens (1) > 0.8f) bassAt (tone (c, 2, 33), 2);
+            if (st == 14 && dens (1) > 1.0f) bassAt (tone (c, 1, 33), 2);
+        }
+        if (s.on[2])
+        {
+            const float d = dens (2);
+            if (st == 0 || (st == 8 && (d > 0.7f || dose == 2)))
+            {
+                const int n = juce::jmin (4, c.count);
+                for (int k = 0; k < n; ++k) keyAt (tone (c, k, 57), 0.4f, st == 0 ? 8 : 6, 0.3f + 0.13f * (float) k, k * 90);   // a little roll
+                if (c.count < 5) keyAt (near (c.root, 57) + 14, 0.3f, 6, 0.7f, 400);                                           // add the 9th
+            }
+            if ((st == 6 || st == 14) && rr (bar, st, 120) < 0.3f * d) keyAt (tone (c, 1 + (int) (rr (bar, st, 121) * 3.0f), 69), 0.3f, 2, 0.6f);
+        }
+        if (s.on[4])
+        {
+            const auto& pv = def->percs[(size_t) juce::jlimit (0, kSounds - 1, s.sound[4])];
+            const float d = dens (4);
+            if (pv.model == 4 || pv.model == 9) { if (st == 4 || st == 12 || (st == 15 && rr (bar, st, 130) < 0.3f * d)) percAt (0.8f, 39); }
+            else if (pv.model == 8) { if ((st == 2 || st == 10) && rr (bar, st, 131) < 0.5f + 0.4f * d) percAt (0.4f, 81); }
+            else if (rr (bar, st, 132) < 0.4f * d) percAt ((st & 1) ? 0.2f : 0.35f, 70);
+        }
+        if (s.on[5])
+        {
+            const int kind = def->fx[(size_t) juce::jlimit (0, kSounds - 1, s.sound[5])].kind;
+            const float d = dens (5);
+            const int model = kind == 1 ? 6 : 5;
+            if (kind == 3) { if (st == 8 && ((bar & 1) || d > 0.8f)) leadAt (model, tone (c, (int) (bar & 3) % c.count, 72), 0.8f, 8, 0, true); }
+            else if (kind == 2) { if (st >= 8 && (st & 1) == 0 && (bar & 1) && rr (bar, st, 140) < 0.5f + 0.3f * d) leadAt (model, tone (c, (st / 2) % c.count, 72), 0.6f, 1); }
+            else if ((st == 2 || st == 7 || st == 10 || st == 13) && rr (bar, st, 141) < 0.3f + 0.3f * d) leadAt (model, walk (c, bar, st, 72, c.count * 2), 0.6f, st == 2 ? 3 : 2);
+        }
+    }
+
+    //================================================================= NEO SOUL
+    void stepNeoSoul (long bar, int st, const Chord& c)
+    {
+        const auto& s = settings; const int dose = s.dose; const int v = variant();
+        if (s.on[0])
+        {
+            const float d = dens (0);
+            if (dose >= 1)
+            {
+                if (st == 0) kickAt (0.9f);
+                if (st == 7 && rr (bar, st, 1) < 0.7f) kickAt (0.65f);
+                if (st == 10 && (v != 1 || (bar & 1))) kickAt (0.75f);
+                if (st == 13 && rr (bar, st, 2) < 0.35f * d) kickAt (0.5f);
+                if (st == 4 || st == 12) snareAt (0.85f);
+                else if ((st == 3 || st == 9 || st == 15) && rr (bar, st, 3) < 0.35f * d) snareAt (0.18f);
+            }
+            if ((st & 1) == 0) hatAt (st % 4 == 0 ? 0.45f : 0.32f);
+            else if (rr (bar, st, 4) < 0.3f * d) hatAt (0.15f);
+        }
+        if (s.on[1] && dose >= 1)
+        {
+            struct N { int st, len, k; };
+            static const N A[] = { { 0, 5, 0 }, { 6, 2, 2 }, { 8, 3, 0 }, { 11, 2, 1 }, { 13, 3, 2 } };
+            for (const auto& n : A)
+                if (n.st == st && (n.st == 0 || n.st == 8 || rr (bar, st, 150) < 0.5f + 0.35f * dens (1)))
+                    bassAt (tone (c, n.k, 33), n.len);
+        }
+        if (s.on[2])
+        {
+            const float d = dens (2);
+            // rich voicing: chord tones + the 9th, comped on syncopated beats
+            static const int comp[2][4] = { { 0, 6, 10, -1 }, { 2, 8, 14, -1 } };
+            const auto* cp = comp[(bar + v) & 1];
+            for (int i = 0; i < 4 && cp[i] >= 0; ++i)
+                if (cp[i] == st && (i == 0 || rr (bar, st, 160) < 0.45f + 0.35f * d) && (dose >= 1 || i == 0))
+                {
+                    for (int k = 1; k < juce::jmin (5, c.count + 1); ++k) keyAt (tone (c, k, 55), 0.38f, 5, 0.25f + 0.12f * (float) k, k * 60);
+                    keyAt (near (c.root, 55) + 14, 0.32f, 5, 0.75f, 300);
+                }
+        }
+        if (s.on[4])
+        {
+            const auto& pv = def->percs[(size_t) juce::jlimit (0, kSounds - 1, s.sound[4])];
+            const float d = dens (4);
+            if (pv.model == 2 || pv.model == 3) { if ((st == 3 || st == 6 || st == 10 || st == 11 || st == 14) && rr (bar, st, 170) < 0.4f + 0.35f * d) percAt (0.5f, 63, (st == 6 || st == 14) ? 1.3f : 1.0f); }
+            else if (pv.model == 1) { if (st == 4 || st == 12) percAt (0.45f, 54); }
+            else if (rr (bar, st, 171) < 0.4f + 0.3f * d) percAt ((st & 1) ? 0.2f : 0.35f, 70);
+        }
+        if (s.on[5])
+        {
+            const int kind = def->fx[(size_t) juce::jlimit (0, kSounds - 1, s.sound[5])].kind;
+            const float d = dens (5);
+            if (kind == 1)   // flute phrases
+            {
+                if ((st == 0 || st == 3 || st == 6 || st == 10) && (st == 0 || rr (bar, st, 180) < 0.45f + 0.3f * d))
+                    leadAt (4, walk (c, bar, st, 72, c.count * 2), 0.6f, st == 6 ? 4 : 3);
+            }
+            if (kind == 2 && (st & 1) == 0 && rr (bar, st, 181) < 0.3f + 0.3f * d)
+            {
+                push (FXKEY_ON, 1, 0.45f, (float) tone (c, (int) (rr (bar, st, 182) * (float) c.count * 2.0f), 67), 0.3f + 0.4f * rr (bar, st, 183));
+                record (5, tone (c, 0, 67), 0.45f, 2, 0);
+            }
+        }
+    }
+
+    //================================================================= TRAP
+    void stepTrap (long bar, int st, const Chord& c)
+    {
+        const auto& s = settings; const int dose = s.dose; const int v = variant();
+        const int kitIdx = juce::jlimit (0, kSounds - 1, s.sound[0]);
+        const bool drill = kitIdx == 2;
+        const float rolls = s.macro[0];
+        if (s.on[0])
+        {
+            const float d = dens (0);
+            static const int kA[] = { 0, 7, 10 }, kB[] = { 0, 3, 11 }, kC[] = { 0, 6, 9, 14 };
+            const int* kp = v == 0 ? kA : v == 1 ? kB : kC; const int kc = v == 2 ? 4 : 3;
+            if (dose >= 1)
+            {
+                for (int i = 0; i < kc; ++i) if (kp[i] == st && (i == 0 || rr (bar, st, 1) < 0.65f + 0.3f * d)) kickAt (i == 0 ? 1.0f : 0.85f);
+                if (drill) { if (st == 8 || (st == 3 && (bar & 1)) || (st == 13 && rr (bar, st, 2) < 0.5f)) snareAt (0.9f); }
+                else if (st == 8) snareAt (1.0f);
+                if (! drill && st == 15 && (bar & 3) == 3 && rr (bar, st, 3) < 0.6f * d) snareAt (0.4f);
+            }
+            if ((st & 1) == 0 || drill)
+            {
+                const float rp = rolls * (0.15f + 0.45f * d) * (st >= 12 ? 1.6f : 1.0f);
+                if (rr (bar, st, 4) < rp) hatRoll (rr (bar, st, 5) < 0.5f ? 3 : (rolls > 0.6f ? 4 : 2), 0.4f);
+                else if ((st & 1) == 0) hatAt (st % 4 == 0 ? 0.5f : 0.38f);
+            }
+        }
+        if (s.on[1] && dose >= 1)
+        {
+            // the 808 follows the kick, glides to the octave sometimes
+            static const int bA[] = { 0, 7, 10 }, bB[] = { 0, 3, 11 }, bC[] = { 0, 6, 9, 14 };
+            const int* bp = v == 0 ? bA : v == 1 ? bB : bC; const int bc = v == 2 ? 4 : 3;
+            for (int i = 0; i < bc; ++i)
+                if (bp[i] == st)
+                {
+                    const int next = i + 1 < bc ? bp[i + 1] : 16;
+                    int pitch = near (c.root, 31);
+                    if (i > 0 && rr (bar, st, 200) < 0.3f * dens (1)) pitch += 12;
+                    if (i == bc - 1 && (bar & 1) && rr (bar, st, 201) < 0.5f) pitch = tone (c, 2, 31);
+                    bassAt (pitch, next - st);
+                }
+        }
+        if (s.on[2])
+        {
+            const float d = dens (2);
+            // dark arpeggio, 2-bar loop
+            static const int arp[16] = { 0, -1, -1, 2, -1, -1, 1, -1, 3, -1, -1, 2, -1, 1, -1, -1 };
+            const int a = arp[st];
+            if (a >= 0 && (rr (bar & 1, st, 210) < 0.75f + 0.25f * d) && (dose >= 1 || st == 0))
+                keyAt (tone (c, a + (int) ((bar & 1) * (st > 7 ? 1 : 0)), 68), 0.5f, 3, 0.35f + 0.3f * rr (bar & 1, st, 211));
+        }
+        if (s.on[4])
+        {
+            const auto& pv = def->percs[(size_t) juce::jlimit (0, kSounds - 1, s.sound[4])];
+            const float d = dens (4);
+            if (pv.model == 4) { if (st == 8 || (st == 6 && rr (bar, st, 220) < 0.4f * d)) percAt (0.5f, 39); }
+            else if (pv.model == 0) { if ((st & 1) == 0 && rr (bar, st, 221) < 0.5f + 0.3f * d) percAt (0.3f, 70); }
+            else if ((st == 5 || st == 11 || st == 14) && rr (bar, st, 222) < 0.4f + 0.3f * d) percAt (0.5f, pv.model == 5 ? 75 : 56, st == 11 ? 1.3f : 1.0f);
+        }
+        if (s.on[5])
+        {
+            const int kind = def->fx[(size_t) juce::jlimit (0, kSounds - 1, s.sound[5])].kind;
+            const float sb = stepSamples / sr;   // seconds per step
+            if (kind == 0 && (bar & 1) == 1 && st == 0) push (SWEEP, 1, 0.8f, 0.0f, 16.0f * sb);
+            if (kind == 1 && (bar & 1) == 1 && st == 8) push (SWEEP, 1, 0.8f, 1.0f, 8.0f * sb);
+            if (kind == 2 && (bar & 3) == 0 && st == 0) push (SWEEP, 1, 0.9f, 2.0f, 1.5f);
+            if (kind == 3 && (bar & 1) == 0 && st == 0) push (SWEEP, 1, 0.6f, 3.0f, 8.0f * sb);
+            if (dose == 2 && kind != 2 && (bar & 7) == 0 && st == 0) push (SWEEP2, 1, 0.7f, 2.0f, 1.2f);
+        }
+    }
+};
+} // namespace tstyle
