@@ -150,3 +150,26 @@ Licence JUCE : gratuite pour un usage perso et les petits revenus. Si tu veux ve
 - **Tchiskibidi Basse** : 808 et lignes de basse en 8 styles (Trap, Drill, R&B, Afro, Boom bap, Reggaeton, House, Funk), 16 sons, clic droit sur une note = glissé. « Suivre mes accords » : sur la piste Basse, règle « MIDI From » sur ta piste Accords ; après un tour de boucle la basse suit tes accords.
 
 **Tchiskibidi Twist** (effet, sur ta piste instru ou le master) : pose des effets à des moments précis du morceau (tape stop, tape start, ralenti, stutter, reverse, filtres, coupure, écho, vinyle, pompe, lo-fi). Choisis un effet, glisse sur la timeline ; tout se déclenche pile sur les mesures d'Ableton, aussi à l'export. « Saupoudrer » en place tout seul aux fins de phrases.
+
+## Tchiskibidi Botanica (STYLE) : mode d'emploi
+
+Un « plugin de style » : il joue tout un petit groupe **nature + glitch hop** avec le tempo d'Ableton et **suit tes accords**.
+Tous les sons sont fabriqués par le plugin (aucun sample).
+
+1. Crée une **piste MIDI** et mets **Tchiskibidi Botanica** dessus (dans les instruments).
+2. Donne-lui tes accords, au choix :
+   - dans la piste Botanica, menu **MIDI From** : choisis ta piste d'accords (piano…), et mets **Monitor** sur **In** ;
+   - ou ouvre **Tchiskibidi Supernova** dans ton projet : Botanica suit ses accords tout seul.
+   Sans accords, il joue en Do m7. En haut à droite, il affiche l'accord qu'il entend.
+3. Lance la lecture d'Ableton : ça joue. Le bouton **Faire pousser** le fait jouer sans lancer Ableton (pour essayer).
+
+| Réglage | Ce qu'il fait |
+|---|---|
+| **Combien de nature ?** | *Une graine* : juste des petites percus bois, kalimba et nature autour de ta musique. *Une pousse* : tout le groupe. *Une forêt* : plus dense, plus de notes, plus de glitch. |
+| **Les espèces** (clique pour allumer/éteindre) | *Batterie* (kick, caisse claire cassée, clics de bois), *Basse* wobble, *Kalimba* sur tes accords, *Souffle* (nappes), *Glitch* (coupures qui bégaient + son dégradé), *Nature* (pluie, gouttes, oiseaux). |
+| **MOUSSE** | Côté organique : son plus doux et chaud, plus d'espace (réverb) et plus de nature. |
+| **GLITCH** | Quantité de coupures/bégaiements et de son dégradé. |
+| **WOBBLE** | Force du « wouwou » de la basse. |
+| **VOLUME** | Volume de sortie. |
+
+Double-clic sur un bouton rond = valeur par défaut. La fenêtre peut être agrandie par le coin.

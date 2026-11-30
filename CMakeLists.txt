@@ -38,4 +38,5 @@ add_subdirectory(Plugins/Accords)
 add_subdirectory(Plugins/Synth)
 add_subdirectory(Plugins/Basse)
 add_subdirectory(Plugins/Twist)
+add_subdirectory(Plugins/Botanica)
 # Next ones: add_subdirectory(Plugins/Distortion), Plugins/Filter, ...
