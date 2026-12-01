@@ -64,6 +64,26 @@ inline Skin makeSkin (StyleId id)
             s.text = juce::Colour (0xffe8f6f8); s.muted = juce::Colour (0xff86a3a8); s.a1 = juce::Colour (0xff9ff3ff); s.a2 = juce::Colour (0xffff2a3d); s.a3 = juce::Colour (0xffe9fbff); s.ink = juce::Colour (0xff050506);
             s.titleFont = pickFont ({ "Impact", "Haettenschweiler", "Arial Black", "Arial" }); s.titleStyle = juce::Font::plain; s.titleSize = 84;
             s.labelFont = pickFont ({ "Menlo", "Consolas", "Courier New" }); s.radius = 2; break;
+        case StyleId::Funk:
+            s.bg = juce::Colour (0xff2b1408); s.bg2 = juce::Colour (0xffff8c1a); s.panel = juce::Colour (0xd93a1c0c); s.edge = juce::Colour (0xffffd23f);
+            s.text = juce::Colour (0xfffff1d6); s.muted = juce::Colour (0xfff0c99a); s.a1 = juce::Colour (0xffff8c1a); s.a2 = juce::Colour (0xffffd23f); s.a3 = juce::Colour (0xffe8452c); s.ink = juce::Colour (0xff2b1408);
+            s.titleFont = pickFont ({ "Cooper Black", "Cooper Std", "Arial Rounded MT Bold", "Arial Black" }); s.titleStyle = juce::Font::bold; s.titleSize = 80;
+            s.labelFont = pickFont ({ "Futura", "Arial Rounded MT Bold", "Arial Black", "Arial" }); s.radius = 26; break;
+        case StyleId::Soul:
+            s.bg = juce::Colour (0xff0d1b3d); s.bg2 = juce::Colour (0xff1f3a7a); s.panel = juce::Colour (0xcc0a1532); s.edge = juce::Colour (0xfff2c14e);
+            s.text = juce::Colour (0xfff5e9d0); s.muted = juce::Colour (0xffc9bfa5); s.a1 = juce::Colour (0xfff2c14e); s.a2 = juce::Colour (0xffe85d4a); s.a3 = juce::Colour (0xfff5e9d0); s.ink = juce::Colour (0xff0d1b3d);
+            s.titleFont = pickFont ({ "Rockwell", "American Typewriter", "Georgia" }); s.titleStyle = juce::Font::bold; s.titleSize = 76;
+            s.labelFont = pickFont ({ "Futura", "Gill Sans", "Arial" }); s.radius = 10; break;
+        case StyleId::Experimental:
+            s.bg = juce::Colour (0xffe9e7e1); s.bg2 = juce::Colour (0xffd9d6cc); s.panel = juce::Colour (0xfff6f5f1); s.edge = juce::Colour (0xff111111);
+            s.text = juce::Colour (0xff111111); s.muted = juce::Colour (0xff555555); s.a1 = juce::Colour (0xffff3b1f); s.a2 = juce::Colour (0xff1f3bff); s.a3 = juce::Colour (0xff111111); s.ink = juce::Colours::white;
+            s.titleFont = pickFont ({ "Helvetica Neue", "Helvetica", "Arial" }); s.titleStyle = juce::Font::bold; s.titleSize = 72;
+            s.labelFont = pickFont ({ "Courier New", "Menlo", "Consolas" }); s.radius = 0; s.light = true; break;
+        case StyleId::Grains:
+            s.bg = juce::Colour (0xff07060d); s.bg2 = juce::Colour (0xff1a1036); s.panel = juce::Colour (0xd9141028); s.edge = juce::Colour (0xff3a2f6b);
+            s.text = juce::Colour (0xffecebff); s.muted = juce::Colour (0xffa59fd6); s.a1 = juce::Colour (0xff8b5cff); s.a2 = juce::Colour (0xff3df5ff); s.a3 = juce::Colour (0xffff3dbb); s.ink = juce::Colour (0xff07060d);
+            s.titleFont = pickFont ({ "Menlo", "Consolas", "Courier New" }); s.titleStyle = juce::Font::bold; s.titleSize = 78;
+            s.labelFont = pickFont ({ "Menlo", "Consolas", "Courier New" }); s.radius = 6; break;
     }
     return s;
 }
@@ -146,6 +166,52 @@ inline void paintBackground (juce::Graphics& g, const Skin& s)
             g.fillPath (c);
             break;
         }
+        case StyleId::Funk:
+        {
+            g.fillAll (s.bg);
+            const juce::Colour bands[] = { s.a3, s.a1, s.a2, s.text };
+            for (int k = 7; k >= 0; --k)
+            {
+                const float r = 120.0f + (float) k * 46.0f;
+                g.setColour (bands[k % 4].withAlpha (0.85f)); g.fillEllipse (w - r, -r, r * 2.0f, r * 2.0f);
+            }
+            g.setColour (s.bg); g.fillEllipse (w - 110.0f, -110.0f, 220.0f, 220.0f);
+            for (int k = 3; k >= 0; --k) { const float r = 60.0f + (float) k * 30.0f; g.setColour (bands[(k + 2) % 4].withAlpha (0.5f)); g.fillEllipse (-r, h - r, r * 2.0f, r * 2.0f); }
+            break;
+        }
+        case StyleId::Soul:
+        {
+            g.setGradientFill (juce::ColourGradient (s.bg2, w * 0.7f, 0, s.bg, w * 0.2f, h, false)); g.fillAll();
+            g.setColour (s.a1.withAlpha (0.08f));
+            for (float r = 60.0f; r < 420.0f; r += 7.0f) g.drawEllipse (w - 140.0f - r, h - 60.0f - r, r * 2.0f, r * 2.0f, 1.0f);
+            g.setColour (s.a1); g.drawRect (8.0f, 8.0f, w - 16.0f, h - 16.0f, 1.5f);
+            g.setColour (s.a1.withAlpha (0.5f)); g.drawRect (13.0f, 13.0f, w - 26.0f, h - 26.0f, 0.8f);
+            break;
+        }
+        case StyleId::Experimental:
+        {
+            g.fillAll (s.bg);
+            g.setColour (s.text.withAlpha (0.25f));
+            for (float x = 20; x < w; x += 40.0f) for (float y = 20; y < h; y += 40.0f) { g.fillRect (x - 3, y, 7.0f, 1.0f); g.fillRect (x, y - 3, 1.0f, 7.0f); }
+            g.setColour (s.text); g.drawLine (0, 100, w, 100, 2.0f);
+            g.setColour (s.a1); g.fillRect (w - 70.0f, 22.0f, 40.0f, 40.0f);
+            g.setColour (s.a2); g.fillEllipse (w - 120.0f, 30.0f, 24.0f, 24.0f);
+            break;
+        }
+        case StyleId::Grains:
+        {
+            g.fillAll (s.bg);
+            g.setGradientFill (juce::ColourGradient (s.bg2, w * 0.5f, h * 0.4f, s.bg.withAlpha (0.0f), w * 0.5f + 600.0f, h * 0.4f, true)); g.fillRect (0.0f, 0.0f, w, h);
+            juce::Random rng (7);
+            const juce::Colour cols[] = { s.a1, s.a2, s.a3, s.text };
+            for (int i = 0; i < 260; ++i)
+            {
+                const float r = 0.6f + rng.nextFloat() * rng.nextFloat() * 4.0f;
+                g.setColour (cols[i % 4].withAlpha (0.15f + 0.45f * rng.nextFloat()));
+                g.fillEllipse (rng.nextFloat() * w, rng.nextFloat() * h, r * 2.0f, r * 2.0f);
+            }
+            break;
+        }
     }
 }
 
@@ -184,6 +250,29 @@ inline void paintTitle (juce::Graphics& g, const Skin& s, const juce::String& ti
         case StyleId::NeoSoul:
             g.setColour (s.text); g.drawText (title, r, juce::Justification::centredLeft, false);
             break;
+        case StyleId::Funk:
+            g.setColour (s.a3); g.drawText (title, r.translated (6, 6), juce::Justification::centredLeft, false);
+            g.setColour (s.a1); g.drawText (title, r.translated (3, 3), juce::Justification::centredLeft, false);
+            g.setColour (s.a2); g.drawText (title, r, juce::Justification::centredLeft, false);
+            break;
+        case StyleId::Soul:
+        {
+            juce::ColourGradient cg (juce::Colour (0xfffff0b8), 0, r.getY() + 10, juce::Colour (0xffb8862a), 0, r.getBottom() - 10, false);
+            g.setGradientFill (cg); g.drawText (title, r, juce::Justification::centredLeft, false);
+            break;
+        }
+        case StyleId::Experimental:
+            g.setColour (s.text); g.drawText (title, r, juce::Justification::centredLeft, false);
+            g.setColour (s.a1); g.fillRect (r.getX(), r.getBottom() - 12.0f, juce::GlyphArrangement::getStringWidth (f, title) * 0.35f, 6.0f);
+            break;
+        case StyleId::Grains:
+        {
+            const float offs[][2] = { { -5, 1 }, { 4, -2 }, { 7, 2 }, { -2, 3 } };
+            const juce::Colour cols[] = { s.a1, s.a2, s.a3, s.a1 };
+            for (int k = 0; k < 4; ++k) { g.setColour (cols[k].withAlpha (0.35f)); g.drawText (title, r.translated (offs[k][0], offs[k][1]), juce::Justification::centredLeft, false); }
+            g.setColour (s.text); g.drawText (title, r, juce::Justification::centredLeft, false);
+            break;
+        }
     }
     const float tw = juce::GlyphArrangement::getStringWidth (f, title);
     g.setColour (s.id == StyleId::Trap ? s.a2 : s.a1);
@@ -318,6 +407,75 @@ inline void paintHero (juce::Graphics& g, const Skin& s, juce::Rectangle<float> 
             g.setColour (s.a3); g.strokePath (wave, juce::PathStrokeType (2.5f));
             g.setColour (s.muted); g.setFont (s.label (11.0f));
             g.drawText ("808 // GLIDE // DRIVE", r.reduced (8, 6), juce::Justification::topLeft, false);
+            break;
+        }
+        case StyleId::Funk:
+        {
+            g.reduceClipRegion (clip);
+            g.setColour (s.a2); g.fillRect (r);
+            const juce::Colour bands[] = { s.a3, s.a1, s.bg, s.text, s.a3, s.a1 };
+            for (int k = 0; k < 6; ++k)
+            {
+                const float rr2 = w * 0.95f - (float) k * w * 0.13f;
+                g.setColour (bands[k]); g.fillEllipse (cx - rr2, r.getBottom() - rr2 * 0.55f, rr2 * 2.0f, rr2 * 2.0f);
+            }
+            g.setColour (s.bg); g.setFont (s.title (34.0f));
+            g.drawText ("GET DOWN", r.withHeight (60.0f).translated (0, 10), juce::Justification::centred, false);
+            g.restoreState(); g.saveState();
+            g.setColour (s.edge); g.drawRoundedRectangle (r, s.radius, 3.0f);
+            break;
+        }
+        case StyleId::Soul:
+        {
+            g.setColour (juce::Colour (0xff0a0a0c)); g.fillRoundedRectangle (r, 10);
+            const float rad = h * 0.44f;
+            g.setColour (juce::Colour (0xff050506)); g.fillEllipse (cx - rad, cy - rad, rad * 2, rad * 2);
+            g.setColour (juce::Colour (0xff1c1c22));
+            for (float k = 0.95f; k > 0.42f; k -= 0.05f) g.drawEllipse (cx - rad * k, cy - rad * k, rad * 2 * k, rad * 2 * k, 1.0f);
+            g.setColour (s.a1); g.fillEllipse (cx - rad * 0.38f, cy - rad * 0.38f, rad * 0.76f, rad * 0.76f);
+            g.setColour (s.bg); g.fillEllipse (cx - rad * 0.09f, cy - rad * 0.09f, rad * 0.18f, rad * 0.18f);
+            g.setFont (s.title (15.0f)); g.drawText ("SOUL", juce::Rectangle<float> (cx - 50, cy - rad * 0.32f, 100, 18), juce::Justification::centred, false);
+            g.setFont (s.label (9.0f)); g.drawText ("45 RPM", juce::Rectangle<float> (cx - 50, cy + rad * 0.14f, 100, 14), juce::Justification::centred, false);
+            g.setColour (s.a1); g.drawRoundedRectangle (r, 10, 1.5f);
+            break;
+        }
+        case StyleId::Experimental:
+        {
+            g.setColour (s.panel); g.fillRect (r);
+            g.setColour (s.edge); g.drawRect (r, 2.0f);
+            for (int k = 0; k < 3; ++k)
+            {
+                juce::Path p;
+                for (int i = 0; i <= 400; ++i)
+                {
+                    const float t = (float) i / 400.0f * kTwoPi;
+                    const float x = cx + std::sin (t * (3.0f + (float) k) + 0.5f * (float) k) * w * 0.4f;
+                    const float y = cy + std::sin (t * (2.0f + (float) k * 2.0f)) * h * 0.38f;
+                    if (i == 0) p.startNewSubPath (x, y); else p.lineTo (x, y);
+                }
+                g.setColour (k == 1 ? s.a1 : k == 2 ? s.a2 : s.text); g.strokePath (p, juce::PathStrokeType (k == 0 ? 1.2f : 1.8f));
+            }
+            g.setColour (s.a1); g.fillEllipse (r.getRight() - 30, r.getY() + 14, 14, 14);
+            break;
+        }
+        case StyleId::Grains:
+        {
+            g.reduceClipRegion (clip);
+            g.setColour (juce::Colour (0xff0c0a18)); g.fillRect (r);
+            juce::Random rng (11);
+            const juce::Colour cols[] = { s.a1, s.a2, s.a3, s.text };
+            for (int i = 0; i < 70; ++i)
+            {
+                const float x = r.getX() + rng.nextFloat() * w, base = cy + std::sin (x * 0.05f) * h * 0.18f;
+                const float y = base + (rng.nextFloat() - 0.5f) * h * 0.5f;
+                juce::Path seg;
+                seg.startNewSubPath (x, y);
+                for (int k = 1; k < 8; ++k) seg.lineTo (x + (float) k * 2.0f, y + std::sin ((float) k + x) * 6.0f);
+                g.setColour (cols[i % 4].withAlpha (0.4f + 0.5f * rng.nextFloat())); g.strokePath (seg, juce::PathStrokeType (1.4f));
+            }
+            for (int i = 0; i < 120; ++i) { const float rr2 = 0.8f + rng.nextFloat() * 3.0f; g.setColour (cols[i % 4].withAlpha (0.6f)); g.fillEllipse (r.getX() + rng.nextFloat() * w, r.getY() + rng.nextFloat() * h, rr2, rr2); }
+            g.restoreState(); g.saveState();
+            g.setColour (s.edge); g.drawRoundedRectangle (r, s.radius, 1.0f);
             break;
         }
     }
@@ -488,14 +646,31 @@ public:
         // ---- variation, export
         variation.painter = [this] (juce::Graphics& g, juce::Rectangle<float> r, bool, bool over, bool)
         {
-            paintPill (g, r.reduced (2), u8 ("NOUVELLE VARIATION"), false, over, 13.0f);
+            paintPill (g, r.reduced (2), u8 ("NOUVELLE VARIATION"), false, over, 12.0f);
             g.setColour (skin.muted); g.setFont (skin.label (10.0f, false));
-            g.drawText (u8 ("n° ") + juce::String ((int) proc.param ("seed") + 1), r.reduced (2).removeFromBottom (14), juce::Justification::centred, false);
+            g.drawText (juce::String (proc.historyPos() + 1) + " / " + juce::String (proc.historySize()), r.reduced (2).removeFromBottom (14), juce::Justification::centred, false);
         };
-        variation.onClick = [this] { setParam ("seed", (float) (((int) proc.param ("seed") + 1) % 1000)); variation.repaint(); };
-        variation.setTooltip (u8 ("NOUVELLE VARIATION : change les rythmes et les mélodies, avec les mêmes sons. Clique jusqu'à ce que ça te plaise."));
-        variation.setBounds (352, 606, 190, 56);
+        variation.onClick = [this] { proc.newVariation(); repaintVariation(); };
+        variation.setTooltip (u8 ("NOUVELLE VARIATION : change les rythmes et les mélodies de tous les instruments, sauf ceux que tu as gardés (cadenas). Les sons ne changent pas."));
+        variation.setBounds (402, 606, 150, 56);
         view.addAndMakeVisible (variation);
+        for (int dir = 0; dir < 2; ++dir)
+        {
+            auto& b = dir == 0 ? prevVar : nextVar;
+            b.painter = [this, dir] (juce::Graphics& g, juce::Rectangle<float> r, bool, bool over, bool)
+            {
+                const bool can = dir == 0 ? proc.historyPos() > 0 : proc.historyPos() + 1 < proc.historySize();
+                paintPill (g, r.reduced (2), "", false, over && can, 12.0f);
+                juce::Path t; const auto cc = r.getCentre();
+                if (dir == 0) t.addTriangle (cc.x + 6, cc.y - 8, cc.x + 6, cc.y + 8, cc.x - 7, cc.y);
+                else t.addTriangle (cc.x - 6, cc.y - 8, cc.x - 6, cc.y + 8, cc.x + 7, cc.y);
+                g.setColour (can ? (over ? skin.a1 : skin.text) : skin.text.withAlpha (0.25f)); g.fillPath (t);
+            };
+            b.onClick = [this, dir] { if (dir == 0) proc.previousVariation(); else proc.nextVariation(); repaintVariation(); };
+            b.setTooltip (dir == 0 ? u8 ("VARIATION PRÉCÉDENTE : revient à la variation d'avant.") : u8 ("VARIATION SUIVANTE : repart vers les variations plus récentes."));
+            b.setBounds (dir == 0 ? 352 : 556, 606, 48, 56);
+            view.addAndMakeVisible (b);
+        }
 
         for (int i = 0; i < 2; ++i)
         {
@@ -504,12 +679,12 @@ public:
             b.painter = [this, name, i] (juce::Graphics& g, juce::Rectangle<float> r, bool, bool over, bool) { paintPill (g, r.reduced (2), name, exportMidi == (i == 1), over, 13.0f); };
             b.onClick = [this, i] { exportMidi = i == 1; wavBtn.repaint(); midiBtn.repaint(); for (auto& c : cards) c.chip->repaint(); allChip.repaint(); };
             b.setTooltip (i == 0 ? u8 ("WAV : tu glisses le son (stems audio).") : u8 ("MIDI : tu glisses les notes, pour les jouer avec tes propres sons dans Ableton."));
-            b.setBounds (556 + i * 70, 606, 66, 56);
+            b.setBounds (612 + i * 66, 606, 62, 56);
             view.addAndMakeVisible (b);
         }
         allChip.painter = [this] (juce::Graphics& g, juce::Rectangle<float> r, bool over, bool busy)
         {
-            paintChip (g, r.reduced (2), busy ? u8 ("préparation…") : (u8 ("⠿  GLISSER TOUS LES STEMS (") + (exportMidi ? "MIDI" : "WAV") + u8 (", 8 mesures)")), over);
+            paintChip (g, r.reduced (2), busy ? u8 ("préparation…") : (u8 ("⠿  GLISSER TOUS LES STEMS\n") + (exportMidi ? "MIDI" : "WAV") + u8 (" · 8 mesures")), over);
         };
         allChip.makeFiles = [this]
         {
@@ -519,7 +694,7 @@ public:
             return f;
         };
         allChip.setTooltip (u8 ("Attrape et glisse dans Ableton : un fichier par instrument allumé, 8 mesures au tempo du projet. Pour avoir une piste par fichier, maintiens Cmd en lâchant."));
-        allChip.setBounds (700, 606, 370, 56);
+        allChip.setBounds (750, 606, 320, 56);
         view.addAndMakeVisible (allChip);
 
         overlay.fn = [this] (juce::Graphics& g) { paintDynamic (g); };
@@ -550,7 +725,7 @@ private:
     struct Card
     {
         juce::Rectangle<int> r;
-        std::unique_ptr<ui::PaintButton> power, prev, next;
+        std::unique_ptr<ui::PaintButton> power, prev, next, reroll, lock;
         std::unique_ptr<juce::Slider> vol, den;
         std::unique_ptr<ui::DragChip> chip;
     };
@@ -562,18 +737,21 @@ private:
     Layer background, overlay;
     std::array<std::unique_ptr<ui::PaintButton>, 3> dose;
     std::array<std::unique_ptr<juce::Slider>, 4> knobs;
-    ui::PaintButton play { "play" }, variation { "variation" }, wavBtn { "wav" }, midiBtn { "midi" };
+    ui::PaintButton play { "play" }, variation { "variation" }, prevVar { "prev" }, nextVar { "next" }, wavBtn { "wav" }, midiBtn { "midi" };
     ui::DragChip allChip;
     std::array<Card, kLayers> cards;
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>> sliderAtt;
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>> buttonAtt;
     bool exportMidi = false;
+    int varTick = 0;
     float phase = 0.0f, flash = 0.0f;
     int lastDose = -1;
     juce::String help, chordText;
     juce::Random rng;
 
     static juce::Rectangle<int> cardBounds (int l) { return { 352 + (l % 2) * 366, 104 + (l / 2) * 164, 352, 150 }; }
+
+    void repaintVariation() { variation.repaint(); prevVar.repaint(); nextVar.repaint(); }
 
     void setParam (const juce::String& id, float value)
     {
@@ -653,6 +831,39 @@ private:
         view.addAndMakeVisible (*c.power);
         buttonAtt.push_back (std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, pid ("on", l), *c.power));
 
+        c.reroll = std::make_unique<PaintButton> ("reroll");
+        c.reroll->painter = [this] (juce::Graphics& g, juce::Rectangle<float> r, bool, bool over, bool down)
+        {
+            const auto cc = r.getCentre().translated (0, down ? 1.0f : 0.0f);
+            juce::Path arc; arc.addCentredArc (cc.x, cc.y, 8, 8, 0, 0.6f, 5.6f, true);
+            const auto col = over ? skin.a1 : (skin.id == StyleId::WestCoast ? juce::Colour (0xff1c2a5c) : skin.text);
+            g.setColour (col); g.strokePath (arc, juce::PathStrokeType (2.0f));
+            const auto tip = cc.getPointOnCircumference (8, 0.6f);
+            juce::Path head; head.addTriangle (tip.x - 4, tip.y - 5, tip.x + 5, tip.y - 2, tip.x - 1, tip.y + 4);
+            g.fillPath (head);
+        };
+        c.reroll->onClick = [this, l] { proc.rerollLayer (l); repaintVariation(); };
+        c.reroll->setTooltip (u8 ("↻ : nouvelle variation pour ") + name + u8 (" seulement (les autres ne bougent pas). Tu peux revenir en arrière avec ◀."));
+        c.reroll->setBounds (c.r.getRight() - 132, c.r.getY() + 9, 30, 28);
+        view.addAndMakeVisible (*c.reroll);
+
+        c.lock = std::make_unique<PaintButton> ("lock");
+        c.lock->painter = [this] (juce::Graphics& g, juce::Rectangle<float> r, bool on, bool over, bool)
+        {
+            const auto cc = r.getCentre();
+            const auto ink = skin.id == StyleId::WestCoast ? juce::Colour (0xff1c2a5c) : skin.text;
+            const auto col = on ? skin.a1 : (over ? skin.a1.withAlpha (0.8f) : ink.withAlpha (0.6f));
+            const juce::Rectangle<float> body (cc.x - 7, cc.y - 1, 14, 10);
+            juce::Path sh; sh.addCentredArc (cc.x + (on ? 0.0f : 4.0f), cc.y - 2, 5, 5.5f, 0, -juce::MathConstants<float>::halfPi, juce::MathConstants<float>::halfPi, true);
+            g.setColour (col); g.strokePath (sh, juce::PathStrokeType (2.0f));
+            if (on) g.fillRoundedRectangle (body, 2); else g.drawRoundedRectangle (body, 2, 1.6f);
+        };
+        c.lock->setClickingTogglesState (true);
+        c.lock->setTooltip (u8 ("CADENAS : garde la variation de ") + name + u8 (". « Nouvelle variation » ne la changera plus."));
+        c.lock->setBounds (c.r.getRight() - 100, c.r.getY() + 9, 30, 28);
+        view.addAndMakeVisible (*c.lock);
+        buttonAtt.push_back (std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, pid ("lock", l), *c.lock));
+
         for (int dir = 0; dir < 2; ++dir)
         {
             auto b = std::make_unique<PaintButton> (dir == 0 ? "prev" : "next");
@@ -670,7 +881,7 @@ private:
                 const int cur = (int) proc.param (pid ("snd", l));
                 setParam (pid ("snd", l), (float) ((cur + (dir == 0 ? kSounds - 1 : 1)) % kSounds));
             };
-            b->setTooltip (u8 ("Change le son de : ") + name + u8 (" (4 sons au choix)."));
+            b->setTooltip (u8 ("Change le son de : ") + name + u8 (" (8 sons au choix)."));
             b->setBounds (dir == 0 ? c.r.getX() + 10 : c.r.getRight() - 46, c.r.getY() + 46, 36, 36);
             view.addAndMakeVisible (*b);
             (dir == 0 ? c.prev : c.next) = std::move (b);
@@ -737,7 +948,7 @@ private:
             else { g.setColour (skin.panel); g.fillRoundedRectangle (r, skin.radius); g.setColour (skin.edge.withAlpha (skin.light ? 1.0f : 0.7f)); g.drawRoundedRectangle (r, skin.radius, skin.light ? 2.0f : 1.0f); }
             g.setColour (skin.id == StyleId::WestCoast ? juce::Colour (0xff1c2a5c) : skin.text);
             g.setFont (skin.label (16.0f));
-            g.drawText (u8 (proc.def.layerNames[l]).toUpperCase(), juce::Rectangle<float> (r.getX() + 44, r.getY() + 10, 220, 26), juce::Justification::centredLeft, false);
+            g.drawFittedText (u8 (proc.def.layerNames[l]).toUpperCase(), juce::Rectangle<float> (r.getX() + 44, r.getY() + 10, 170, 26).toNearestInt(), juce::Justification::centredLeft, 1, 0.7f);
             g.setColour (skin.id == StyleId::WestCoast ? juce::Colour (0xff55608a) : skin.muted); g.setFont (skin.label (10.0f, false));
             g.drawText ("VOLUME", juce::Rectangle<float> (r.getX() + 16, r.getY() + 98, 110, 14), juce::Justification::centredLeft, false);
             g.drawText (u8 ("DENSITÉ"), juce::Rectangle<float> (r.getX() + 144, r.getY() + 98, 110, 14), juce::Justification::centredLeft, false);
@@ -781,7 +992,7 @@ private:
             g.drawText (on ? u8 (StyleProcessor::soundDesc (proc.def, l, snd)) : u8 ("éteint · clique sur le rond pour l'allumer"),
                         juce::Rectangle<float> (r.getX() + 50, r.getY() + 68, r.getWidth() - 100, 16), juce::Justification::centred, false);
             g.setFont (skin.label (10.0f, false));
-            g.drawText (juce::String (snd + 1) + "/" + juce::String (kSounds), juce::Rectangle<float> (r.getRight() - 80, r.getY() + 14, 30, 16), juce::Justification::centredRight, false);
+            g.drawText (juce::String (snd + 1) + "/" + juce::String (kSounds), juce::Rectangle<float> (r.getRight() - 46, r.getY() + 84, 36, 14), juce::Justification::centred, false);
             const float lv = juce::jlimit (0.0f, 1.0f, proc.engine.layerLevel[(size_t) l].load() * 3.0f);
             const auto led = juce::Rectangle<float> (r.getRight() - 40, r.getY() + 14, 24, 16);
             for (int k = 0; k < 4; ++k)
@@ -830,6 +1041,7 @@ private:
         help = h.isNotEmpty() ? h : helpDefault();
         overlay.repaint();
         if (play.getToggleState()) play.repaint();
+        if (++varTick % 8 == 0) repaintVariation();   // the host can change the seeds too (undo, automation)
     }
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (StyleEditor)

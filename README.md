@@ -151,7 +151,7 @@ Licence JUCE : gratuite pour un usage perso et les petits revenus. Si tu veux ve
 
 **Tchiskibidi Twist** (effet, sur ta piste instru ou le master) : pose des effets à des moments précis du morceau (tape stop, tape start, ralenti, stutter, reverse, filtres, coupure, écho, vinyle, pompe, lo-fi). Choisis un effet, glisse sur la timeline ; tout se déclenche pile sur les mesures d'Ableton, aussi à l'export. « Saupoudrer » en place tout seul aux fins de phrases.
 
-## Les plugins STYLE : Botanica, West Coast, R&B, Neo Soul, Trap
+## Les plugins STYLE : Botanica, West Coast, R&B, Neo Soul, Trap, Funk, Soul, Expérimental, Grains
 
 Chaque plugin STYLE est un petit groupe qui joue **dans un style précis**, avec le tempo d'Ableton, et qui **suit tes accords**.
 Tous les sons sont fabriqués par le plugin (aucun sample).
@@ -162,7 +162,11 @@ Tous les sons sont fabriqués par le plugin (aucun sample).
 | **Tchiskibidi West Coast** | G-funk | Batterie, Basse moog, Keys (rhodes, clavi…), Cordes, Percus, Lead (sifflement, talkbox…) |
 | **Tchiskibidi RnB** | R&B moderne / 90s | Batterie, Basse, Piano, Nappes, Percus, Voix découpées |
 | **Tchiskibidi Neo Soul** | soul jazzy, à la Dilla | Batterie, Basse ronde, Keys (rhodes, wurli…), Nappes, Percus, Mélodie (vinyle, flûte, vibraphone) |
-| **Tchiskibidi Trap** | trap / drill | Batterie (rolls de charley), 808, Mélodie sombre, Nappes, Percus, FX (montées, reverse, impacts) |
+| **Tchiskibidi Trap** | trap / drill | Batterie (rolls de charley), 808, Mélodie sombre, Nappes, Percus, FX (montées, reverse, impacts, flûte…) |
+| **Tchiskibidi Funk** | funk 70s | Batterie, Basse slap, Guitare wah / clavi, Cordes, Percus, Cuivres |
+| **Tchiskibidi Soul** | soul Motown / Stax | Batterie, Basse qui marche, Piano / orgue, Cordes, Tambourin, Cuivres & voix |
+| **Tchiskibidi Experimental** | labo | Polyrythmes, Basse FM, Machines, Drones, Objets, Mutations (grains, radio, insectes…) |
+| **Tchiskibidi Grains** | granulaire / glitch | Batterie glitch, Basse, Keys, Nappes, Percus, Grains (le groupe découpé en grains) |
 
 ### Démarrer
 
@@ -182,10 +186,20 @@ Tous les sons sont fabriqués par le plugin (aucun sample).
   - le 1er règle le **groove** (le balancement ; en Trap : la quantité de rolls de charley) ;
   - le 2e règle l'**ambiance** (son plus chaud ou sombre, plus d'espace) ;
   - le 3e est l'**effet signature** du style : GLITCH (Botanica), FUNK = wah (West Coast), VELOURS = chorus soyeux (R&B),
-    RETARD = jeu en retard façon Dilla + bande qui ondule (Neo Soul), SATURE = 808 saturée + nappes qui respirent (Trap).
-- **Chaque instrument a sa carte** : le rond pour l'allumer/éteindre, les flèches ◀ ▶ pour choisir parmi **4 sons**,
+    RETARD = jeu en retard façon Dilla + bande qui ondule (Neo Soul), SATURE = 808 saturée + nappes qui respirent (Trap),
+    WAH (Funk), BANDE = vieille bande qui sature et ondule (Soul), MUTATION = notes tordues + grains (Expérimental),
+    GRAINS = quantité de grains (Grains).
+  - En Expérimental, le 1er bouton s'appelle **CHAOS** (rythmes qui se décalent) ; en Grains, **STUTTER** (bégaiements).
+- **Chaque instrument a sa carte** : le rond pour l'allumer/éteindre, les flèches ◀ ▶ pour choisir parmi **8 sons**,
   **VOLUME** et **DENSITÉ** (plus ou moins de notes).
-- **NOUVELLE VARIATION** : change les rythmes et les mélodies, avec les mêmes sons.
+
+### Les variations
+
+- **NOUVELLE VARIATION** : change les rythmes et les mélodies de tous les instruments (les sons ne changent pas).
+- **◀ ▶** à côté : reviens à la variation précédente ou repars vers la suivante. Le compteur montre où tu es (ex. 3 / 7).
+- **↻** sur une carte : nouvelle variation pour **cet instrument seulement**.
+- **Cadenas** sur une carte : **garde** cet instrument. « Nouvelle variation » ne le changera plus.
+- Tout l'historique est sauvegardé avec ton projet Ableton.
 
 ### Exporter en stems (glisser-déposer)
 

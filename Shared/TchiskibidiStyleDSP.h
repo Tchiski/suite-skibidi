@@ -228,7 +228,7 @@ struct HatV
 };
 
 //==============================================================================
-// Bass: 0 wobble, 1 moog glide, 2 round finger/pluck, 3 808, 4 reese (detuned saws)
+// Bass: 0 wobble, 1 moog glide, 2 round finger/pluck, 3 808, 4 reese (detuned saws), 5 slap, 6 FM drone
 struct BassP { int mode; float cutoff, reso, envAmt, wobble, glide, drive, decay; };
 
 struct BassV
@@ -279,6 +279,21 @@ struct BassV
                 y = lp.tick (0.7f * tri + 0.3f * (2.0f * ph - 1.0f)).lp + 0.6f * sine (ph);
                 return std::tanh (1.3f * y * (1.0f + drive)) * env * dec * 0.8f;
             }
+            case 5: // slap: bright attack and a "pop"
+            {
+                const float tri = 1.0f - 4.0f * std::abs (ph - 0.5f);
+                if (--filterCount <= 0) { filterCount = 8; lp.set (p.cutoff * (1.0f + 7.0f * fenv), 1.2f, sr); }
+                y = lp.tick (0.6f * tri + 0.4f * (2.0f * ph - 1.0f)).lp + 0.55f * sine (ph) + 0.5f * sine (wrap01 (ph * 2.0f)) * fenv * fenv;
+                return std::tanh (1.4f * y * (1.0f + drive)) * env * dec * 0.8f;
+            }
+            case 6: // FM drone
+            {
+                ph2 = wrap01 (ph2 + fr * 1.5f * isr);
+                lfo = wrap01 (lfo + 0.3f * isr);
+                const float idx = 1.2f + p.envAmt * (0.5f + 0.5f * sine (lfo));
+                y = std::sin (kTwoPi * ph + idx * sine (ph2));
+                return std::tanh (1.2f * y * (1.0f + drive)) * env * dec * 0.7f;
+            }
             case 4: // reese
             {
                 ph2 = wrap01 (ph2 + fr * 1.012f * isr);
@@ -310,7 +325,8 @@ struct BassV
 };
 
 //==============================================================================
-// Keys (poly): 0 kalimba, 1 rhodes, 2 pluck (Karplus), 3 bell, 4 organ, 5 piano, 6 clavi, 7 marimba, 8 wurli
+// Keys (poly): 0 kalimba, 1 rhodes, 2 pluck (Karplus), 3 bell, 4 organ, 5 piano, 6 clavi, 7 marimba, 8 wurli,
+//              9 steel pan, 10 music box, 11 brass section, 12 funk guitar, 13 vibraphone
 struct KeysP { int model; float decay, bright; };
 
 struct KeyV
@@ -318,25 +334,28 @@ struct KeyV
     KeysP p { 0, 2.3f, 0.5f };
     Noise n { 4242u };
     SVF f1;
-    std::vector<float> ks; int ksLen = 1, ksPos = 0; float ksLast = 0;
+    std::vector<float> ks; int ksLen = 1, ksPos = 0, fc = 0; float ksLast = 0, srate = 44100.0f;
     float ph = 0, pm = 0, ph2 = 0, ph3 = 0, f = 440, e1 = 0, e2 = 0, e3 = 0, c1 = 0, c2 = 0, c3 = 0, v = 0, pan = 0.5f, gate = 0, rel = 0, relC = 0, t = 0;
     void prepare (float sr) { ks.assign ((size_t) (sr / 30.0f) + 4, 0.0f); }
     bool active() const { return e1 > 1.0e-4f; }
     void trig (const KeysP& pp, float pitch, float vel, float panIn, float sr)
     {
+        srate = sr;
         p = pp; f = mtof (pitch); v = vel; pan = panIn; gate = 1; rel = 1; t = 0;
         ph = pm = ph2 = ph3 = 0; e1 = e2 = e3 = 1;
-        relC = decayCoef (p.model == 4 ? 14.0f : 6.0f, sr);
+        relC = decayCoef (p.model == 4 || p.model == 11 ? 14.0f : p.model == 12 ? 40.0f : 6.0f, sr);
         c1 = decayCoef (p.decay, sr);
-        c2 = decayCoef (p.model == 1 || p.model == 8 ? 5.0f : p.model == 3 ? 3.0f : 12.0f, sr);
+        c2 = decayCoef (p.model == 1 || p.model == 8 ? 5.0f : p.model == 3 || p.model == 13 ? 3.0f : p.model == 11 ? 7.0f : 12.0f, sr);
         c3 = decayCoef (110.0f, sr);
-        if (p.model == 2 && ! ks.empty())
+        if ((p.model == 2 || p.model == 12) && ! ks.empty())
         {
             ksLen = juce::jlimit (2, (int) ks.size() - 1, (int) std::round (sr / f));
             for (int i = 0; i < ksLen; ++i) ks[(size_t) i] = n.next() * (0.5f + 0.5f * p.bright);
             ksPos = 0; ksLast = 0;
         }
         if (p.model == 6) f1.set (f * (2.0f + 6.0f * p.bright), 4.0f, sr);
+        if (p.model == 12) f1.set (900.0f + 1600.0f * p.bright, 2.5f, sr);
+        if (p.model == 11) { f1.reset(); fc = 0; }
     }
     void release() { gate = 0; }
     float tick (float isr)
@@ -386,6 +405,37 @@ struct KeyV
                 s = f1.tick (pulse).bp * 1.4f + pulse * 0.15f;
                 break;
             }
+            case 9: // steel pan
+                ph = wrap01 (ph + f * isr);
+                s = sine (ph) + 0.5f * sine (wrap01 (ph * 2.0f)) * e2 + 0.3f * sine (wrap01 (ph * 3.02f)) * e2 + 0.08f * n.next() * e3;
+                break;
+            case 10: // music box
+                ph = wrap01 (ph + f * isr);
+                s = 0.8f * sine (wrap01 (ph * 2.0f)) + 0.3f * sine (wrap01 (ph * 5.0f)) * e2 + 0.15f * sine (wrap01 (ph * 8.1f)) * e3;
+                break;
+            case 11: // brass section: detuned saws, the filter opens on the attack
+            {
+                ph = wrap01 (ph + f * isr); ph2 = wrap01 (ph2 + f * 1.006f * isr); ph3 = wrap01 (ph3 + f * 0.995f * isr);
+                if (--fc <= 0) { fc = 16; f1.set (f * (1.8f + 7.0f * p.bright * (0.35f + 0.65f * e2)), 0.9f, srate); }
+                const float saw = (2.0f * ph - 1.0f) + (2.0f * ph2 - 1.0f) + (2.0f * ph3 - 1.0f);
+                s = f1.tick (saw * 0.45f).lp * juce::jmin (1.0f, t * 40.0f);
+                e1 = juce::jmax (e1, 0.9f);
+                break;
+            }
+            case 12: // funk guitar: muted pluck through a wah-like band-pass
+            {
+                const float x = ks[(size_t) ksPos];
+                const int nx = (ksPos + 1) % ksLen;
+                ks[(size_t) ksPos] = (x * 0.5f + ks[(size_t) nx] * 0.5f) * 0.997f;
+                ksPos = nx;
+                s = f1.tick (x * 4.0f).bp * 1.2f + x * 0.8f;
+                break;
+            }
+            case 13: // vibraphone
+                pm = wrap01 (pm + f * 4.0f * isr);
+                ph = wrap01 (ph + f * isr);
+                s = std::sin (kTwoPi * ph + 0.5f * e2 * sine (pm)) * (0.8f + 0.2f * std::sin (kTwoPi * 5.5f * t));
+                break;
             case 7: // marimba
                 ph = wrap01 (ph + f * isr); ph2 = wrap01 (ph2 + f * 4.0f * isr);
                 s = sine (ph) + 0.35f * sine (ph2) * e2 + 0.1f * n.next() * e3;
@@ -402,11 +452,11 @@ struct KeyV
 };
 
 //==============================================================================
-// Pads (4 voices follow the chord): 0 breath, 1 strings, 2 choir, 3 organ, 4 dark square, 5 warm synth, 6 glass
+// Pads (4 voices follow the chord): 0 breath, 1 strings, 2 choir, 3 organ, 4 dark square, 5 warm synth, 6 glass, 7 drone
 struct PadV
 {
     Noise n { 5150u }; SVF br, lp; Formant fo;
-    float pa = 0, pb = 0, pc = 0, f = 220, tf = 220, glide = 0;
+    float pa = 0, pb = 0, pc = 0, f = 220, tf = 220, glide = 0, tt = 0;
     int filterCount = 0;
     void prepare (float sr) { glide = 1.0f - std::exp (-1.0f / (0.35f * sr)); br.reset(); lp.reset(); fo.reset(); }
     float tick (int model, float bright, float sr, float isr)
@@ -427,6 +477,12 @@ struct PadV
             case 4: { const float sq = (pa < 0.5f ? 1.0f : -1.0f) + (pb < 0.5f ? 1.0f : -1.0f); return lp.tick (sq * 0.3f).lp; }
             case 5: { const float x = (2.0f * pa - 1.0f) + (1.0f - 4.0f * std::abs (pb - 0.5f)); return lp.tick (x * 0.4f).lp; }
             case 6: return (sine (pa) + 0.6f * sine (wrap01 (pb * 2.0f)) + 0.3f * sine (wrap01 (pc * 5.0f))) * 0.3f;
+            case 7:
+            {
+                tt += isr;
+                if (filterCount == 64) lp.set (250.0f + 900.0f * bright * (0.5f + 0.5f * std::sin (0.4f * tt)), 2.0f, sr);
+                return (sine (pa) + sine (pb) + 0.6f * sine (wrap01 (pc * 0.5f))) * 0.22f + lp.tick (n.next()).lp * 0.6f;
+            }
             default:
             {
                 const float tone = sine (pa) + 0.6f * sine (pb) + 0.15f * sine (wrap01 (pa * 2.0f));
@@ -437,12 +493,13 @@ struct PadV
 };
 
 //==============================================================================
-// Percussion: 0 shaker, 1 tambourine, 2 conga, 3 bongo, 4 finger snap, 5 clave/rim, 6 metal/cowbell, 7 seeds, 8 triangle, 9 claps, 10 rainstick
+// Percussion: 0 shaker, 1 tambourine, 2 conga, 3 bongo, 4 finger snap, 5 clave/rim, 6 metal/cowbell, 7 seeds, 8 triangle, 9 claps, 10 rainstick,
+//             11 strange objects (inharmonic), 12 808 cowbell
 struct PercV
 {
     Noise n { 31337u }; SVF bp, hp; Ping ping, ping2;
     int model = 0;
-    float e = 0, c = 0, v = 0, ph = 0, f = 200, pe = 0, cpe = 0, att = 0, t = 0, pan = 0.5f;
+    float e = 0, c = 0, v = 0, ph = 0, ph2 = 0, f = 200, pe = 0, cpe = 0, att = 0, t = 0, pan = 0.5f;
     void trig (int m, float vel, float tone, float panIn, float sr)
     {
         model = m; v = vel; e = 1; t = 0; att = 0; pan = panIn;
@@ -459,6 +516,8 @@ struct PercV
             case 8: ping.trig (3800.0f * tone, 2.76f, 4.0f, 9.0f, 0.4f, 1.0f, sr); c = decayCoef (4.0f, sr); break;
             case 9: c = decayCoef (18.0f, sr); bp.set (1300.0f * tone, 1.3f, sr); break;
             case 10: c = decayCoef (2.5f, sr); bp.set (5200.0f * tone, 1.0f, sr); break;
+            case 11: ping.trig ((300.0f + 1700.0f * n.uni()) * tone, 1.3f + 2.4f * n.uni(), 20.0f + 40.0f * n.uni(), 30.0f + 60.0f * n.uni(), 0.7f, 1.0f, sr); c = decayCoef (20.0f, sr); break;
+            case 12: ph = ph2 = 0; c = decayCoef (11.0f, sr); bp.set (2600.0f * tone, 1.2f, sr); break;
             default: c = decayCoef (30.0f, sr); break;
         }
     }
@@ -478,7 +537,8 @@ struct PercV
                 break;
             }
             case 4: s = bp.tick (n.next()).bp * 2.2f * (t < 0.002f ? 1.5f : 1.0f); break;
-            case 5: case 6: case 8: s = ping.tick (isr); if (ping.e1 < 1.0e-4f) e = 0; return s * v;
+            case 5: case 6: case 8: case 11: s = ping.tick (isr); if (ping.e1 < 1.0e-4f) e = 0; return s * v;
+            case 12: ph = wrap01 (ph + 540.0f * isr); ph2 = wrap01 (ph2 + 800.0f * isr); s = bp.tick ((ph < 0.5f ? 1.0f : -1.0f) + (ph2 < 0.5f ? 1.0f : -1.0f)).bp * 1.2f; break;
             case 7: { const float g = n.uni() < 0.25f ? n.next() : 0.0f; s = bp.tick (g * 3.0f).bp * 1.8f; break; }
             case 9:
             {
@@ -497,12 +557,12 @@ struct PercV
 };
 
 //==============================================================================
-// Lead / melodic voice (mono): 0 whistle, 1 talkbox, 2 square lead, 3 moog lead, 4 flute, 5 vocal "ooh", 6 vocal "aah"
+// Lead / melodic voice (mono): 0 whistle, 1 talkbox, 2 square lead, 3 moog lead, 4 flute, 5 vocal "ooh", 6 vocal "aah", 7 brass lead, 8 bent sine
 struct LeadV
 {
     Noise n { 8080u }; SVF lp; Formant fo;
     int model = 0;
-    float ph = 0, f = 440, tf = 440, glideC = 0, env = 0, gate = 0, ca = 0, cr = 0, t = 0, vow = 0, v = 0.8f, swell = 0;
+    float ph = 0, f = 440, tf = 440, glideC = 0, env = 0, gate = 0, ca = 0, cr = 0, t = 0, vow = 0, v = 0.8f, swell = 0, drift = 0;
     int filterCount = 0;
     bool reverse = false;
     void prepare (float) { lp.reset(); fo.reset(); env = gate = 0; }
@@ -539,6 +599,8 @@ struct LeadV
                       if (--filterCount <= 0) { filterCount = 16; lp.set (900.0f + 2500.0f * env + 1500.0f * wahAmt, 3.0f, sr); }
                       s = lp.tick (saw * 0.6f).lp; break; }
             case 4: s = sine (ph) * 0.7f + 0.12f * sine (wrap01 (ph * 2.0f)) + 0.1f * n.next(); break;           // flute
+            case 7: { const float saw = 2.0f * ph - 1.0f; s = fo.tick (saw * 0.6f, 0.15f, sr) * 1.1f + saw * 0.12f; break; }   // brass
+            case 8: { drift = juce::jlimit (-0.06f, 0.06f, drift + n.next() * 0.0004f); ph = wrap01 (ph + f * drift * isr); s = sine (ph) * 0.8f; break; }
             default: { const float saw = 2.0f * ph - 1.0f + 0.3f * (ph < 0.5f ? 1.0f : -1.0f);
                        s = fo.tick (saw * 0.6f, vow, sr) * 1.4f; break; }                                      // voices
         }
@@ -597,6 +659,63 @@ struct SweepV
         }
         t += isr;
         return s * v;
+    }
+};
+} // namespace tstyle
+
+namespace tstyle
+{
+//==============================================================================
+// Granulator: cuts the recent sound into little grains and scatters them
+// (positions in the past, pitch jumps, reverse), Hann-windowed.
+struct Granulator
+{
+    struct Grain { float pos = 0, inc = 1, len = 1, age = 0, pan = 0.5f, amp = 1; bool on = false; };
+    std::vector<float> bl, br; int len = 1, w = 0;
+    std::array<Grain, 32> grains {};
+    Noise n { 9090u };
+    float sr = 44100.0f, spawnAcc = 0.0f;
+    void prepare (float sampleRate) { sr = sampleRate; len = (int) (sr * 3.0f); bl.assign ((size_t) len, 0.0f); br.assign ((size_t) len, 0.0f); w = 0; spawnAcc = 0; for (auto& g : grains) g.on = false; }
+    // density 0..1, size 0..1, pitchSpread 0..1, reverse 0..1
+    void tick (float inL, float inR, float& outL, float& outR, float density, float size, float pitchSpread, float reverse)
+    {
+        bl[(size_t) w] = inL; br[(size_t) w] = inR;
+        spawnAcc += (4.0f + 70.0f * density) / sr;
+        while (spawnAcc >= 1.0f)
+        {
+            spawnAcc -= 1.0f;
+            for (auto& g : grains)
+                if (! g.on)
+                {
+                    g.on = true; g.age = 0;
+                    g.len = sr * (0.02f + 0.22f * size * (0.5f + n.uni()));
+                    static const float stp[] = { 0.0f, 0.0f, 12.0f, -12.0f, 7.0f, 5.0f, 19.0f, -5.0f };
+                    const float semis = n.uni() < pitchSpread ? stp[(int) (n.uni() * 7.99f)] : 0.0f;
+                    g.inc = std::exp2 (semis / 12.0f) * (n.uni() < reverse ? -1.0f : 1.0f);
+                    const float back = sr * (0.05f + 1.6f * n.uni());
+                    g.pos = (float) w - back - (g.inc > 0 ? g.len * g.inc : 0.0f);
+                    g.pan = n.uni(); g.amp = 0.6f + 0.4f * n.uni();
+                    break;
+                }
+        }
+        float l = 0, r = 0;
+        for (auto& g : grains)
+        {
+            if (! g.on) continue;
+            const float x = g.age / g.len;
+            if (x >= 1.0f) { g.on = false; continue; }
+            const float win = 0.5f - 0.5f * std::cos (kTwoPi * x);
+            float rp = g.pos;
+            while (rp < 0) rp += (float) len;
+            while (rp >= (float) len) rp -= (float) len;
+            const int i0 = (int) rp; const float t = rp - (float) i0; const int i1 = (i0 + 1) % len;
+            const float a = bl[(size_t) i0] * (1 - t) + bl[(size_t) i1] * t, b = br[(size_t) i0] * (1 - t) + br[(size_t) i1] * t;
+            const float m = (a + b) * 0.5f * win * g.amp;
+            l += m * (1.0f - g.pan); r += m * g.pan;
+            g.pos += g.inc; g.age += 1.0f;
+        }
+        w = (w + 1) % len;
+        outL = l * 0.7f; outR = r * 0.7f;
     }
 };
 } // namespace tstyle

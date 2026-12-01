@@ -33,8 +33,34 @@ public:
           styleId (s), def (styleDef (s)), apvts (*this, nullptr, "StyleState", createLayout (styleDef (s))), engine (s)
     {
         engine.chords = this;
+        resetHistory();
         startTimerHz (4);
     }
+
+    //==============================================================================
+    // Variations: one seed per instrument. Every change is remembered, so you can go back and
+    // forward. A "kept" (locked) instrument never changes when you ask for a new variation.
+    using Seeds = std::array<int, kLayers>;
+    Seeds seedsNow() const { Seeds a {}; for (int i = 0; i < kLayers; ++i) a[(size_t) i] = (int) param (pid ("seed", i)); return a; }
+    bool isLocked (int l) const { return param (pid ("lock", l)) > 0.5f; }
+    int historyPos() const { return histPos; }
+    int historySize() const { return (int) history.size(); }
+
+    void newVariation()
+    {
+        auto a = seedsNow();
+        bool changed = false;
+        for (int i = 0; i < kLayers; ++i) if (! isLocked (i)) { a[(size_t) i] = randomSeed(); changed = true; }
+        if (changed) applyAndRemember (a);
+    }
+    void rerollLayer (int l)
+    {
+        auto a = seedsNow();
+        a[(size_t) l] = randomSeed();
+        applyAndRemember (a);
+    }
+    void previousVariation() { if (histPos > 0) { --histPos; applySeeds (history[(size_t) histPos], true); saveHistory(); } }
+    void nextVariation()     { if (histPos + 1 < (int) history.size()) { ++histPos; applySeeds (history[(size_t) histPos], true); saveHistory(); } }
     ~StyleProcessor() override { stopTimer(); }
 
     const StyleId styleId;
@@ -87,7 +113,12 @@ public:
             l.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { pid ("m", m), 1 }, u8 (d.macroNames[m]), juce::NormalisableRange<float> (0.0f, 1.0f), d.macroDefaults[m], pct));
         l.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { "volume", 1 }, "Volume", juce::NormalisableRange<float> (0.0f, 1.0f), 0.8f, pct));
         l.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "play", 1 }, u8 ("Écouter (sans Ableton)"), false));
-        l.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "seed", 1 }, "Variation", 0, 999, 0));
+        for (int i = 0; i < kLayers; ++i)
+        {
+            const auto name = u8 (d.layerNames[i]);
+            l.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { pid ("seed", i), 1 }, name + " - variation", 0, 9999, 0));
+            l.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { pid ("lock", i), 1 }, name + u8 (" - gardée"), false));
+        }
         return l;
     }
 
@@ -131,7 +162,7 @@ public:
         }
         for (int m = 0; m < 3; ++m) s.macro[(size_t) m] = param (pid ("m", m));
         s.volume = param ("volume");
-        s.seed = (int) param ("seed");
+        for (int i = 0; i < kLayers; ++i) s.seeds[(size_t) i] = (int) param (pid ("seed", i));
         return s;
     }
 
@@ -212,12 +243,13 @@ public:
 
     void getStateInformation (juce::MemoryBlock& destData) override
     {
+        saveHistory();
         if (auto xml = apvts.copyState().createXml()) copyXmlToBinary (*xml, destData);
     }
     void setStateInformation (const void* data, int sizeInBytes) override
     {
         if (auto xml = getXmlFromBinary (data, sizeInBytes))
-            if (xml->hasTagName (apvts.state.getType())) apvts.replaceState (juce::ValueTree::fromXml (*xml));
+            if (xml->hasTagName (apvts.state.getType())) { apvts.replaceState (juce::ValueTree::fromXml (*xml)); loadHistory(); }
     }
 
     static juce::String chordName (int mask, int root)
@@ -276,7 +308,7 @@ public:
         Engine eng (styleId);
         eng.chords = &chordsCopy;
         eng.settings = currentSettings();
-        if (layer >= 0) for (int i = 0; i < kLayers; ++i) eng.settings.on[(size_t) i] = (i == layer);
+        if (layer >= 0) for (int i = 0; i < kLayers; ++i) { eng.settings.audible[(size_t) i] = (i == layer); if (i == layer) eng.settings.on[(size_t) i] = true; }
         const int bs = 512;
         eng.prepare (rate, bs);
         const int preBars = 2;
@@ -314,7 +346,8 @@ public:
         Engine eng (styleId);
         eng.chords = &chordsCopy;
         eng.settings = currentSettings();
-        for (int i = 0; i < kLayers; ++i) eng.settings.on[(size_t) i] = (i == layer);
+        eng.settings.on[(size_t) layer] = true;
+        eng.settings.notesOnly = true;
         std::vector<NoteRec> notes;
         eng.recorder = &notes;
         const int bs = 512; const double rate = 44100.0;
@@ -344,6 +377,54 @@ public:
     }
 
 private:
+    std::vector<Seeds> history; int histPos = 0;
+    juce::Random seedRng { juce::Time::currentTimeMillis() };
+    int randomSeed() { return 1 + seedRng.nextInt (9998); }
+
+    void applySeeds (const Seeds& a, bool includeLocked)
+    {
+        for (int i = 0; i < kLayers; ++i)
+        {
+            if (! includeLocked && isLocked (i)) continue;
+            if (auto* prm = apvts.getParameter (pid ("seed", i)))
+            {
+                prm->beginChangeGesture();
+                prm->setValueNotifyingHost (prm->convertTo0to1 ((float) a[(size_t) i]));
+                prm->endChangeGesture();
+            }
+        }
+    }
+    void applyAndRemember (const Seeds& a)
+    {
+        applySeeds (a, true);
+        if (histPos + 1 < (int) history.size()) history.erase (history.begin() + histPos + 1, history.end());
+        history.push_back (a);
+        if (history.size() > 100) history.erase (history.begin());
+        histPos = (int) history.size() - 1;
+        saveHistory();
+    }
+    void resetHistory() { history.clear(); history.push_back (seedsNow()); histPos = 0; }
+    void saveHistory()
+    {
+        juce::StringArray rows;
+        for (auto& a : history) { juce::StringArray r; for (int v : a) r.add (juce::String (v)); rows.add (r.joinIntoString (",")); }
+        apvts.state.setProperty ("history", rows.joinIntoString (";"), nullptr);
+        apvts.state.setProperty ("historyPos", histPos, nullptr);
+    }
+    void loadHistory()
+    {
+        history.clear();
+        for (auto& row : juce::StringArray::fromTokens (apvts.state.getProperty ("history").toString(), ";", ""))
+        {
+            auto f = juce::StringArray::fromTokens (row, ",", "");
+            if (f.size() != kLayers) continue;
+            Seeds a {}; for (int i = 0; i < kLayers; ++i) a[(size_t) i] = juce::jlimit (0, 9999, f[i].getIntValue());
+            history.push_back (a);
+        }
+        if (history.empty()) { resetHistory(); return; }
+        histPos = juce::jlimit (0, (int) history.size() - 1, (int) apvts.state.getProperty ("historyPos", (int) history.size() - 1));
+    }
+
     double sr = 44100.0;
     int maxBlock = 512;
     std::array<float, 64> scratch {};

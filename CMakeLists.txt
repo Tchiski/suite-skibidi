@@ -43,4 +43,8 @@ add_subdirectory(Plugins/WestCoast)
 add_subdirectory(Plugins/Rnb)
 add_subdirectory(Plugins/NeoSoul)
 add_subdirectory(Plugins/Trap)
+add_subdirectory(Plugins/Funk)
+add_subdirectory(Plugins/Soul)
+add_subdirectory(Plugins/Experimental)
+add_subdirectory(Plugins/Grains)
 # Next ones: add_subdirectory(Plugins/Distortion), Plugins/Filter, ...
