@@ -72,8 +72,17 @@ public:
     juce::AbstractFifo scopeFifo { scopeSize };
     std::array<float, scopeSize> scopeL {}, scopeR {};
 
+    // ZÉNITH "Analyser": brings the loud part of the song to the destination's loudness, then locks.
+    // matchState: 0 idle, 1 listening / adjusting, 2 done, 3 nothing heard
+    void startLoudnessMatch();
+    std::atomic<int> matchState { 0 };
+    std::atomic<float> matchLufs { 0.0f };
+
 private:
-    void timerCallback() override; // AUTO loudness targeting
+    void timerCallback() override; // AUTO loudness targeting + ZÉNITH Analyser
+    float matchHeard = 0, matchQuiet = 0, matchSince = 0; int matchOk = 0;
+    float loudnessOffset() const;
+    void setLoudnessOffset (float g);
     void setParam (const juce::String& id, float value);
     float param (const char* id) const { return apvts.getRawParameterValue (id)->load(); }
     void updateSpectral (float amount);

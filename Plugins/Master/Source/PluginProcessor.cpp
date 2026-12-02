@@ -100,7 +100,7 @@ MasterProcessor::MasterProcessor()
 {
     for (auto& g : bandGrDb) g = 0.0f;
     for (auto& g : spectralGainDb) g = 0.0f;
-    startTimerHz (2);
+    startTimerHz (4);
 }
 
 MasterProcessor::~MasterProcessor()
@@ -527,8 +527,60 @@ void MasterProcessor::setParam (const juce::String& id, float value)
         p->setValueNotifyingHost (p->convertTo0to1 (value));
 }
 
+// one number for "how hard we push": below 0 dB the input goes down, above 0 the limiter is driven
+float MasterProcessor::loudnessOffset() const
+{
+    return param ("lim_gain") + param ("input");
+}
+
+void MasterProcessor::setLoudnessOffset (float g)
+{
+    g = juce::jlimit (-12.0f, 32.0f, g);
+    if (g >= 0.0f) { setParam ("input", juce::jmax (0.0f, g - 20.0f)); setParam ("lim_gain", juce::jmin (g, 20.0f)); }
+    else { setParam ("lim_gain", 0.0f); setParam ("input", g); }
+}
+
+void MasterProcessor::startLoudnessMatch()
+{
+    setParam ("auto", 0.0f);
+    if (param ("lim_on") < 0.5f) setParam ("lim_on", 1.0f);
+    setParam ("ceiling", -1.0f);   // streaming services ask for -1 dB true peak
+    matchHeard = 0; matchQuiet = 0; matchSince = 10.0f; matchOk = 0;
+    matchState = 1;
+}
+
 void MasterProcessor::timerCallback()
 {
+    if (matchState.load() == 1)
+    {
+        constexpr float dt = 0.25f;
+        const float outS = outputLoudness.shortTerm.load();
+        if (inputLoudness.momentary.load() < -50.0f || outS < -60.0f)
+        {
+            matchQuiet += dt;
+            if (matchQuiet > 25.0f) matchState = 3;
+            return;
+        }
+        matchHeard += dt; matchSince += dt;
+        if (matchSince < 3.25f) return;   // the 3 s loudness has to see the last change
+        const float target = getTargetLufs ((int) param ("target"));
+        const float error = target - outS;
+        if (std::abs (error) < 0.6f)
+        {
+            if (++matchOk >= 2) { matchLufs = outS; matchState = 2; }
+            matchSince = 1.5f;
+            return;
+        }
+        matchOk = 0;
+        float g = loudnessOffset() + juce::jlimit (-10.0f, 10.0f, error);
+        // too loud even with the input turned all the way down: the clipper stops pushing too
+        if (g < -12.0f && param ("clip_gain") > 0.0f) { setParam ("clip_gain", 0.0f); g = -12.0f; }
+        setLoudnessOffset (g);
+        matchSince = 0.0f;
+        if (matchHeard > 45.0f) { matchLufs = outS; matchState = 2; }   // best effort
+        return;
+    }
+
     if (param ("auto") < 0.5f)
         return;
 

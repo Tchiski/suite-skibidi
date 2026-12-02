@@ -21,11 +21,12 @@ public:
         advanced.outline = true;
         advanced.onClick = [this] { if (onAdvanced) onAdvanced(); };
         for (auto* c : { &analyse, &ab, &advanced }) { c->fontSize = 12.5f; addAndMakeVisible (c); }
+        tchk::styleChips ({ &analyse, &ab, &advanced }, deep);
 
         const juce::StringArray in { "Kick", "808", "Snare", "Hi-hat", "Piano", "Guitare", juce::String (juce::CharPointer_UTF8 ("Synthé")), "Sample" };
         for (int i = 0; i < in.size(); ++i)
         {
-            auto* c = instr.add (new Chip (in[i], juce::Colour (0xffffb84d))); c->fontSize = 12.5f;
+            auto* c = instr.add (new Chip (in[i], juce::Colour (0xffffb84d))); c->fontSize = 12.5f; tchk::styleChips ({ c }, deep);
             c->onClick = [this, i] { chooseInstrument (i); };
             addAndMakeVisible (c);
         }
@@ -47,10 +48,10 @@ public:
     void resized() override
     {
         analyse.setBounds (540, 24, 150, 32); ab.setBounds (698, 24, 74, 32);
-        for (int i = 0; i < instr.size(); ++i) instr[i]->setBounds (28 + i * 101, 90, 95, 32);
-        place.setBounds (36, 438, 380, 50);
+        for (int i = 0; i < instr.size(); ++i) instr[i]->setBounds (28 + i * 101, 92, 97, 30);
+        place.setBounds (48, 446, 360, 50);
         punch.setBounds (450, 410, 120, 150); warm.setBounds (580, 410, 120, 150); wide.setBounds (710, 410, 120, 150);
-        advanced.setBounds (700, 606, 112, 30);
+        advanced.setBounds (708, 608, 118, 30);
     }
 
     void tick()
@@ -87,10 +88,11 @@ private:
     tchk::Chip advanced { juce::String (juce::CharPointer_UTF8 ("Avancé \xe2\x96\xb8")), juce::Colour (0xfff2f2ff) };
     juce::OwnedArray<tchk::Chip> instr;
     tchk::MacroSlider place { juce::String (juce::CharPointer_UTF8 ("Derrière")), "Devant", juce::Colour (0xff5db8ff), juce::Colour (0xffffb84d) };
-    tchk::MacroKnob punch { "Punch", juce::Colour (0xffff5a5a), juce::Colour (0xffffb84d) };
-    tchk::MacroKnob warm { "Chaleur", juce::Colour (0xffffb84d), juce::Colour (0xfff6ff5d) };
-    tchk::MacroKnob wide { "Largeur", juce::Colour (0xff5db8ff), juce::Colour (0xffb48cff) };
-    const juce::Rectangle<float> eqArea { 176, 140, 656, 250 };
+    tchk::MacroKnob punch { "PUNCH", juce::Colour (0xffff5a5a), juce::Colour (0xffffb84d) };
+    tchk::MacroKnob warm { "CHALEUR", juce::Colour (0xffffb84d), juce::Colour (0xfff6ff5d) };
+    tchk::MacroKnob wide { "LARGEUR", juce::Colour (0xff5db8ff), juce::Colour (0xffb48cff) };
+    const juce::Rectangle<float> eqArea { 190, 150, 632, 232 };
+    const juce::Colour deep { 0xff1e1c36 };
     std::vector<float> peaks;
     bool analysing = false;
     juce::String result;
@@ -140,26 +142,47 @@ private:
     void draw (juce::Graphics& g)
     {
         using tchk::LNF;
-        const juce::Colour dim (0xffb0b0d0), card (0xd81c1c34);
-        g.setColour (dim); g.setFont (LNF::font (10.5f)); g.drawText ("T C H I S K I B I D I", 28, 20, 260, 14, juce::Justification::centredLeft);
-        // rainbow title
+        namespace sh = tchk::shapes;
+        const juce::Colour dim (0xffb8b8d8), silver (0xffd8d8f0), panelTop (0xff262640), panelBottom (0xff0c0c18);
+        g.setColour (dim); g.setFont (LNF::font (10.0f)); g.drawText ("T C H I S K I B I D I", 28, 20, 260, 12, juce::Justification::centredLeft);
         {
-            juce::GlyphArrangement ga; ga.addLineOfText (LNF::font (32.0f), "PRISME", 26.0f, 62.0f);
+            juce::GlyphArrangement ga; ga.addLineOfText (LNF::font (30.0f), "PRISME", 26.0f, 62.0f);
             juce::Path tp; ga.createPath (tp);
-            g.setGradientFill (rainbow (26.0f, 170.0f)); g.fillPath (tp);
+            g.setColour (juce::Colours::black.withAlpha (0.5f)); g.fillPath (tp, juce::AffineTransform::translation (0, 2));
+            g.setGradientFill (rainbow (26.0f, 160.0f)); g.fillPath (tp);
+            g.setColour (juce::Colours::white.withAlpha (0.35f)); g.strokePath (tp, juce::PathStrokeType (0.6f));
         }
-        tchk::drawTag (g, "SUR CETTE PISTE", 28, 72, dim);
-        // the prism: white light in, colours out
+        // panels
+        sh::drawFacetPanel (g, { 28, 136, 804, 262 }, silver, 20.0f, 2, 0.78f, panelTop, panelBottom);
+        sh::drawFacetPanel (g, { 28, 410, 400, 110 }, silver, 16.0f, 5, 0.78f, panelTop, panelBottom);
+        sh::drawFacetPanel (g, { 28, 586, 804, 70 }, silver, 16.0f, 8, 0.86f, panelTop, panelBottom);
+        // the prism: a glass triangle, a white beam in, the colours fanning out into the EQ
         {
-            g.setColour (juce::Colours::white.withAlpha (0.9f)); g.fillRect (28.0f, 262.0f, 52.0f, 5.0f);
-            juce::Path pr; pr.addTriangle (110, 180, 160, 340, 60, 340);
-            g.setColour (juce::Colour (0x40dce6ff)); g.fillPath (pr);
-            g.setColour (juce::Colour (0xffe8eeff)); g.strokePath (pr, juce::PathStrokeType (2.0f));
-            juce::Path fan; fan.addTriangle (132, 262, 176, 160, 176, 380);
-            g.setGradientFill (juce::ColourGradient (juce::Colour (0x66ff5a5a), 176, 160, juce::Colour (0x66b48cff), 176, 380, false)); g.fillPath (fan);
+            g.setColour (juce::Colours::white.withAlpha (0.9f)); g.drawLine (40.0f, 268.0f, 96.0f, 262.0f, 2.5f);
+            g.setColour (juce::Colours::white.withAlpha (0.25f)); g.drawLine (40.0f, 268.0f, 96.0f, 262.0f, 7.0f);
+            juce::Path pr; pr.addTriangle (122, 182, 172, 340, 72, 340);
+            juce::ColourGradient glass (juce::Colour (0x66e8eeff), 100, 190, juce::Colour (0x22a0a8ff), 170, 340, false);
+            g.setGradientFill (glass); g.fillPath (pr);
+            juce::Path inner; inner.addTriangle (122, 206, 160, 330, 84, 330);
+            g.setColour (juce::Colours::white.withAlpha (0.08f)); g.fillPath (inner);
+            g.setColour (juce::Colours::white.withAlpha (0.85f)); g.strokePath (pr, juce::PathStrokeType (1.4f));
+            g.setColour (juce::Colours::white.withAlpha (0.5f)); g.drawLine (122, 182, 108, 340, 0.8f);
+            const juce::Colour rb[] = { juce::Colour (0xffff5a5a), juce::Colour (0xffffb84d), juce::Colour (0xfff6ff5d), juce::Colour (0xff5dff9a), juce::Colour (0xff5db8ff), juce::Colour (0xffb48cff) };
+            for (int k = 0; k < 6; ++k)
+            {
+                const float y1 = 248.0f + 6.0f * (float) k, y2 = 170.0f + 40.0f * (float) k;
+                g.setColour (rb[k].withAlpha (0.18f)); g.drawLine (140.0f, y1, eqArea.getX(), y2, 6.0f);
+                g.setColour (rb[k].withAlpha (0.8f)); g.drawLine (140.0f, y1, eqArea.getX(), y2, 1.2f);
+            }
         }
         // EQ: what comes out (spectrum) + the curve, in rainbow colours
-        g.setColour (juce::Colours::black.withAlpha (0.38f)); g.fillRoundedRectangle (eqArea, 18.0f);
+        g.setColour (juce::Colours::black.withAlpha (0.35f)); g.fillRoundedRectangle (eqArea, 12.0f);
+        for (float f : { 50.0f, 100.0f, 200.0f, 500.0f, 1000.0f, 2000.0f, 5000.0f, 10000.0f })
+        {
+            const float x = eqArea.getX() + eqArea.getWidth() * std::log (f / 20.0f) / std::log (1000.0f);
+            g.setColour (juce::Colours::white.withAlpha (0.05f)); g.drawVerticalLine ((int) x, eqArea.getY() + 6, eqArea.getBottom() - 6);
+        }
+        g.setColour (juce::Colours::white.withAlpha (0.08f)); g.drawHorizontalLine ((int) eqArea.getCentreY(), eqArea.getX() + 6, eqArea.getRight() - 6);
         auto xOf = [this] (float f) { return eqArea.getX() + eqArea.getWidth() * std::log (f / 20.0f) / std::log (1000.0f); };
         auto yOf = [this] (float db) { return eqArea.getCentreY() - db / 15.0f * eqArea.getHeight() * 0.45f; };
         const auto& lv = proc.spectrum.levels;
@@ -172,7 +195,7 @@ private:
                 sp.lineTo (x, juce::jlimit (eqArea.getY(), eqArea.getBottom(), eqArea.getBottom() - (lv[i] + 90.0f) / 90.0f * eqArea.getHeight()));
             }
             sp.lineTo (eqArea.getRight(), eqArea.getBottom()); sp.closeSubPath();
-            g.setGradientFill (rainbow (eqArea.getX(), eqArea.getRight())); g.setOpacity (0.22f); g.fillPath (sp); g.setOpacity (1.0f);
+            g.setGradientFill (rainbow (eqArea.getX(), eqArea.getRight())); g.setOpacity (0.18f); g.fillPath (sp); g.setOpacity (1.0f);
         }
         const auto coeffs = MixProcessor::makeEqCoeffs (proc.apvts, 48000.0);
         juce::Path curve;
@@ -183,18 +206,20 @@ private:
             const juce::Point<float> q (xOf (f), juce::jlimit (eqArea.getY() + 4, eqArea.getBottom() - 4, yOf (db)));
             if (i == 0) curve.startNewSubPath (q); else curve.lineTo (q);
         }
-        g.setGradientFill (rainbow (eqArea.getX(), eqArea.getRight())); g.strokePath (curve, juce::PathStrokeType (4.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        g.setColour (dim); g.setFont (LNF::font (10.5f));
-        g.drawText ("GRAVE", (int) eqArea.getX() + 14, (int) eqArea.getBottom() - 20, 80, 14, juce::Justification::centredLeft);
+        g.setGradientFill (rainbow (eqArea.getX(), eqArea.getRight())); g.setOpacity (0.3f);
+        g.strokePath (curve, juce::PathStrokeType (8.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)); g.setOpacity (1.0f);
+        g.setGradientFill (rainbow (eqArea.getX(), eqArea.getRight()));
+        g.strokePath (curve, juce::PathStrokeType (2.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour (dim); g.setFont (LNF::font (10.0f));
+        g.drawText ("GRAVE", (int) eqArea.getX() + 12, (int) eqArea.getBottom() - 20, 80, 14, juce::Justification::centredLeft);
         g.drawText (juce::String (juce::CharPointer_UTF8 ("MÉDIUM")), (int) eqArea.getCentreX() - 40, (int) eqArea.getBottom() - 20, 80, 14, juce::Justification::centred);
-        g.drawText ("AIGU", (int) eqArea.getRight() - 94, (int) eqArea.getBottom() - 20, 80, 14, juce::Justification::centredRight);
-        tchk::drawTag (g, "PLACE DANS LE MIX", 36, 412, dim);
-        // bottom: what I did
-        tchk::drawCard (g, { 28, 586, 804, 70 }, card, juce::Colour (0x66ffb84d), 22.0f);
-        g.setColour (LNF::text); g.setFont (LNF::font (13.0f, false));
+        g.drawText ("AIGU", (int) eqArea.getRight() - 92, (int) eqArea.getBottom() - 20, 80, 14, juce::Justification::centredRight);
+        tchk::drawTag (g, "SUR CETTE PISTE", 28, 72, dim);
+        tchk::drawTag (g, "PLACE DANS LE MIX", 48, 424, dim);
+        g.setColour (LNF::text); g.setFont (LNF::font (12.5f, false));
         g.drawFittedText (result.isNotEmpty() ? result : juce::String (juce::CharPointer_UTF8 ("Dis-moi ce qu'il y a sur la piste, puis place-la devant ou derrière. « Analyser » cale le niveau et la compression.")),
-                          48, 596, 660, 50, juce::Justification::centredLeft, 2);
-        if (par ("bypass") > 0.5f) { g.setColour (juce::Colour (0xff8ac8ff)); g.setFont (LNF::font (12.0f)); g.drawText (juce::String (juce::CharPointer_UTF8 ("Tu écoutes la piste BRUTE")), 540, 60, 240, 16, juce::Justification::centredLeft); }
+                          50, 596, 640, 50, juce::Justification::centredLeft, 2);
+        if (par ("bypass") > 0.5f) { g.setColour (juce::Colour (0xff8ac8ff)); g.setFont (LNF::font (12.0f)); g.drawText (juce::String (juce::CharPointer_UTF8 ("Tu écoutes la piste BRUTE")), 540, 62, 240, 16, juce::Justification::centredLeft); }
     }
 
     static juce::ColourGradient rainbow (float x0, float x1)

@@ -24,6 +24,7 @@ public:
         advanced.onClick = [this] { if (onAdvanced) onAdvanced(); };
         for (auto* c : { &learn, &listen, &hum, &clicks, &advanced }) addAndMakeVisible (c);
         for (auto* c : { &hum, &clicks, &advanced }) c->fontSize = 12.5f;
+        tchk::styleChips ({ &learn, &listen, &hum, &clicks, &advanced }, juce::Colour (0xff0a3a3a));
         amount.valueText = [] (float v) { return juce::String (juce::roundToInt (v * 100.0f)) + " %"; };
         amount.onChange = [this] (float v) { set ("dn_on", 1.0f); set ("dn_amount", 30.0f * v); set ("dn_sens", 0.2f + 0.5f * v); };
         addAndMakeVisible (amount);
@@ -32,11 +33,11 @@ public:
 
     void resized() override
     {
-        learn.setBounds (430, 118, 322, 52);
-        amount.setBounds (430, 268, 322, 50);
-        hum.setBounds (430, 330, 156, 30); clicks.setBounds (596, 330, 156, 30);
-        listen.setBounds (430, 400, 322, 42);
-        advanced.setBounds (640, 520, 112, 30);
+        learn.setBounds (440, 116, 302, 48);
+        amount.setBounds (440, 266, 302, 50);
+        hum.setBounds (440, 326, 148, 28); clicks.setBounds (594, 326, 148, 28);
+        listen.setBounds (440, 398, 302, 40);
+        advanced.setBounds (634, 518, 118, 30);
     }
 
     void tick() { phase += 1.0f / 30.0f; if (learn.getToggleState() != (par ("learn") > 0.5f)) refresh(); repaint(); }
@@ -68,67 +69,91 @@ private:
     void draw (juce::Graphics& g)
     {
         using tchk::LNF;
-        const juce::Colour dim (0xff9ad8d0), card (0xd8073a38);
-        g.setColour (dim); g.setFont (LNF::font (10.5f)); g.drawText ("T C H I S K I B I D I", 28, 20, 260, 14, juce::Justification::centredLeft);
-        g.setColour (aqua); g.setFont (LNF::font (32.0f)); g.drawText ("BULLE", 26, 32, 260, 36, juce::Justification::centredLeft);
+        namespace sh = tchk::shapes;
+        const juce::Colour dim (0xff9ad8d0), panelTop (0xff0c3a3c), panelBottom (0xff031416);
+        tchk::drawTitle (g, "BULLE", 26.0f, 20.0f, juce::Colour (0xffe8fffb), aqua.darker (0.3f), dim);
 
-        // the bubble: the sound inside, the dust floating away
-        const juce::Point<float> c (210.0f, 270.0f + 6.0f * std::sin (phase * 0.8f));
-        const float R = 160.0f;
-        juce::ColourGradient film (juce::Colours::white.withAlpha (0.28f), c.x - R * 0.4f, c.y - R * 0.5f, juce::Colour (0xffff8ae0).withAlpha (0.25f), c.x + R, c.y + R, true);
-        film.addColour (0.6, aqua.withAlpha (0.06f));
-        g.setGradientFill (film); g.fillEllipse (c.x - R, c.y - R, R * 2, R * 2);
-        juce::ColourGradient rim (aqua, c.x - R, c.y - R, juce::Colour (0xff8aa8ff), c.x + R, c.y + R, false);
-        rim.addColour (0.35, juce::Colour (0xffffd27a)); rim.addColour (0.7, juce::Colour (0xffff8ae0));
-        g.setGradientFill (rim); g.drawEllipse (c.x - R, c.y - R, R * 2, R * 2, 4.0f);
-        // the sound wave, clean, inside
+        // the bubble: a thin iridescent film, the clean sound inside, the dust leaving
+        const juce::Point<float> c (214.0f, 272.0f + 5.0f * std::sin (phase * 0.8f));
+        const float R = 158.0f;
+        g.setGradientFill (juce::ColourGradient (aqua.withAlpha (0.10f), c.x, c.y, aqua.withAlpha (0.0f), c.x + R * 1.4f, c.y, true));
+        g.fillEllipse (juce::Rectangle<float> (R * 2.8f, R * 2.8f).withCentre (c));
+        g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.02f), c.x, c.y, juce::Colours::white.withAlpha (0.10f), c.x + R, c.y, true));
+        g.fillEllipse (juce::Rectangle<float> (R * 2, R * 2).withCentre (c));
+        // thin film: arcs of colour along the edge, slowly turning
+        const juce::Colour film[] = { aqua, juce::Colour (0xffffd27a), juce::Colour (0xffff8ae0), juce::Colour (0xff8aa8ff) };
+        for (int k = 0; k < 96; ++k)
+        {
+            // continuous rainbow sheen, turning slowly
+            const float u = (float) k / 96.0f;
+            const float a0 = phase * 0.15f + u * juce::MathConstants<float>::twoPi;
+            const float seg = juce::MathConstants<float>::twoPi / 96.0f + 0.01f;
+            const float q = std::fmod (u * 4.0f, 4.0f);
+            const auto col = film[(int) q % 4].interpolatedWith (film[((int) q + 1) % 4], q - std::floor (q));
+            juce::Path arc; arc.addCentredArc (c.x, c.y, R - 3.0f, R - 3.0f, 0, a0, a0 + seg, true);
+            g.setColour (col.withAlpha (0.5f)); g.strokePath (arc, juce::PathStrokeType (2.4f));
+            juce::Path arc2; arc2.addCentredArc (c.x, c.y, R - 11.0f, R - 11.0f, 0, a0 + 0.6f, a0 + 0.6f + seg, true);
+            g.setColour (col.withAlpha (0.10f)); g.strokePath (arc2, juce::PathStrokeType (12.0f));
+        }
+        g.setColour (juce::Colours::white.withAlpha (0.55f)); g.drawEllipse (juce::Rectangle<float> (R * 2, R * 2).withCentre (c), 0.8f);
+        // reflections: a window and a small spot
+        {
+            juce::Path refl; refl.addCentredArc (c.x, c.y, R * 0.8f, R * 0.8f, 0, -1.9f, -0.9f, true);
+            g.setColour (juce::Colours::white.withAlpha (0.45f)); g.strokePath (refl, juce::PathStrokeType (5.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            g.setColour (juce::Colours::white.withAlpha (0.6f)); g.fillEllipse (juce::Rectangle<float> (10, 10).withCentre (c.translated (R * 0.5f, R * 0.58f)));
+        }
+        // the clean sound inside
         const float lv = juce::jlimit (0.0f, 1.0f, (proc.outputPeakDb.load() + 50.0f) / 50.0f);
         juce::Path w;
-        for (int i = 0; i <= 120; ++i)
+        for (int i = 0; i <= 140; ++i)
         {
-            const float x = c.x - R * 0.75f + R * 1.5f * (float) i / 120.0f;
-            const float y = c.y + std::sin ((float) i * 0.22f + phase * 4.0f) * (10.0f + 26.0f * lv) * std::sin ((float) i / 120.0f * juce::MathConstants<float>::pi);
+            const float u = (float) i / 140.0f;
+            const float x = c.x - R * 0.72f + R * 1.44f * u;
+            const float y = c.y + std::sin ((float) i * 0.2f + phase * 4.0f) * (8.0f + 26.0f * lv) * std::sin (u * juce::MathConstants<float>::pi);
             if (i == 0) w.startNewSubPath (x, y); else w.lineTo (x, y);
         }
-        g.setColour (aqua); g.strokePath (w, juce::PathStrokeType (4.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        // dust: inside it drifts, then leaves through the side
+        g.setColour (aqua.withAlpha (0.25f)); g.strokePath (w, juce::PathStrokeType (7.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour (aqua); g.strokePath (w, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        // dust: fine grains leaving the bubble
         juce::Random r (3);
         const float strength = par ("dn_amount") / 30.0f;
-        for (int i = 0; i < 34; ++i)
+        for (int i = 0; i < 46; ++i)
         {
-            const float a = r.nextFloat() * 6.28f, d0 = r.nextFloat() * R * 0.9f, sp = 0.15f + r.nextFloat() * 0.3f;
-            const float u = std::fmod (phase * sp * (0.4f + strength) + r.nextFloat(), 1.0f);   // 0 inside -> 1 far away
-            const float d = d0 + u * u * 260.0f;
+            const float a = r.nextFloat() * 6.28f, d0 = r.nextFloat() * R * 0.85f, sp = 0.15f + r.nextFloat() * 0.3f;
+            const float u = std::fmod (phase * sp * (0.4f + strength) + r.nextFloat(), 1.0f);
+            const float d = d0 + u * u * 240.0f;
             const auto p = c + juce::Point<float> (std::cos (a), std::sin (a)) * d;
-            g.setColour (juce::Colour (0xff8a7a68).withAlpha (0.8f * (1.0f - u)));
-            g.fillEllipse (p.x - 2.5f, p.y - 2.5f, 5.0f, 5.0f);
+            const float sz = 1.2f + 1.8f * r.nextFloat();
+            g.setColour (juce::Colour (0xffc8b8a0).withAlpha (0.55f * (1.0f - u)));
+            g.fillEllipse (p.x - sz * 0.5f, p.y - sz * 0.5f, sz, sz);
         }
-        g.setColour (juce::Colours::white.withAlpha (0.35f));
-        g.fillEllipse (juce::Rectangle<float> (70, 30).withCentre (c.translated (-R * 0.42f, -R * 0.55f)));
 
-        // steps
-        tchk::drawTag (g, juce::String (juce::CharPointer_UTF8 ("1 \xc2\xb7 APPRENDS LE BRUIT")), 430, 96, dim);
-        g.setColour (juce::Colour (0xffc8fff6)); g.setFont (LNF::font (12.0f, false));
-        g.drawFittedText (juce::String (juce::CharPointer_UTF8 ("Lance un passage où on n'entend que le bruit (souffle, frigo, ronflement). 2 secondes suffisent.")), 430, 176, 322, 34, juce::Justification::topLeft, 2);
+        // the three steps
+        sh::drawFacetPanel (g, { 424, 84, 334, 152 }, aqua, 16.0f, 3, 0.84f, panelTop, panelBottom);
+        sh::drawFacetPanel (g, { 424, 240, 334, 124 }, aqua, 16.0f, 7, 0.84f, panelTop, panelBottom);
+        sh::drawFacetPanel (g, { 424, 368, 334, 116 }, aqua, 16.0f, 11, 0.84f, panelTop, panelBottom);
+        tchk::drawTag (g, juce::String (juce::CharPointer_UTF8 ("1 \xc2\xb7 APPRENDS LE BRUIT")), 442, 96, dim);
+        g.setColour (juce::Colour (0xffc8fff6)); g.setFont (LNF::font (11.5f, false));
+        g.drawFittedText (juce::String (juce::CharPointer_UTF8 ("Lance un passage où on n'entend que le bruit (souffle, frigo, ronflement). 2 secondes suffisent.")), 442, 170, 300, 32, juce::Justification::topLeft, 2);
         const bool learnt = proc.hasLearnedProfile();
         if (par ("learn") > 0.5f)
         {
             const float pr = proc.learnProgress.load();
-            g.setColour (aqua.withAlpha (0.25f)); g.fillRoundedRectangle (430, 212, 322, 8, 4);
-            g.setColour (aqua); g.fillRoundedRectangle (430, 212, 322 * pr, 8, 4);
+            g.setColour (aqua.withAlpha (0.25f)); g.fillRoundedRectangle (442, 210, 300, 6, 3);
+            g.setColour (aqua); g.fillRoundedRectangle (442, 210, 300 * pr, 6, 3);
         }
         else
         {
-            g.setColour (learnt ? aqua : dim); g.setFont (LNF::font (12.5f));
-            g.drawText (learnt ? juce::String (juce::CharPointer_UTF8 ("Bruit appris \xe2\x9c\x93")) : juce::String (juce::CharPointer_UTF8 ("Pas encore appris : je devine le bruit tout seul")), 430, 208, 322, 18, juce::Justification::centredLeft);
+            g.setColour (learnt ? aqua : dim); g.setFont (LNF::font (12.0f));
+            g.drawText (learnt ? juce::String (juce::CharPointer_UTF8 ("Bruit appris \xe2\x9c\x93")) : juce::String (juce::CharPointer_UTF8 ("Pas encore appris : je devine le bruit tout seul")), 442, 204, 300, 18, juce::Justification::centredLeft);
         }
-        tchk::drawTag (g, juce::String (juce::CharPointer_UTF8 ("2 \xc2\xb7 NETTOYAGE")), 430, 248, dim);
-        tchk::drawTag (g, juce::String (juce::CharPointer_UTF8 ("3 · VÉRIFIE")), 430, 380, dim);
-        g.setColour (juce::Colour (0xffc8fff6)); g.setFont (LNF::font (12.0f, false));
-        g.drawFittedText (juce::String (juce::CharPointer_UTF8 ("Si tu entends ta voix là-dedans, baisse le nettoyage : tu vas trop loin.")), 430, 448, 322, 34, juce::Justification::topLeft, 2);
+        tchk::drawTag (g, juce::String (juce::CharPointer_UTF8 ("2 \xc2\xb7 NETTOYAGE")), 442, 250, dim);
+        tchk::drawTag (g, juce::String (juce::CharPointer_UTF8 ("3 · VÉRIFIE")), 442, 380, dim);
+        g.setColour (juce::Colour (0xffc8fff6)); g.setFont (LNF::font (11.5f, false));
+        g.drawFittedText (juce::String (juce::CharPointer_UTF8 ("Si tu entends ta voix là-dedans, baisse le nettoyage : tu vas trop loin.")), 442, 444, 300, 32, juce::Justification::topLeft, 2);
 
-        tchk::drawCard (g, { 28, 500, 724, 64 }, card, aqua.withAlpha (0.3f), 22.0f);
-        g.setColour (LNF::text); g.setFont (LNF::font (13.0f, false));
-        g.drawText (juce::String (juce::CharPointer_UTF8 ("Jusqu'à ")) + juce::String (juce::roundToInt (par ("dn_amount"))) + juce::String (juce::CharPointer_UTF8 (" dB de bruit en moins, la voix n'est pas touchée.")), 48, 512, 580, 40, juce::Justification::centredLeft);
+        sh::drawFacetPanel (g, { 28, 500, 590, 64 }, aqua, 14.0f, 15, 0.84f, panelTop, panelBottom);
+        g.setColour (LNF::text); g.setFont (LNF::font (12.5f, false));
+        g.drawText (juce::String (juce::CharPointer_UTF8 ("Jusqu'à ")) + juce::String (juce::roundToInt (par ("dn_amount"))) + juce::String (juce::CharPointer_UTF8 (" dB de bruit en moins, la voix n'est pas touchée.")), 48, 512, 560, 40, juce::Justification::centredLeft);
     }
 };

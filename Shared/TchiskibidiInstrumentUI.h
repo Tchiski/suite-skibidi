@@ -23,6 +23,7 @@ public:
     Shape shape = pill;
     int moonPhase = 0;          // moon: -2..2 (how much of the moon is lit)
     bool onLight = false;       // drawn on a light background (pearl band)
+    juce::Colour offFill { 0xff241040 };   // body of an unselected hex / pebble
     void paintButton (juce::Graphics& g, bool over, bool down) override
     {
         auto r = getLocalBounds().toFloat().reduced (1.0f);
@@ -64,12 +65,21 @@ public:
                 else g.setColour (accent);
                 if (down) g.setColour (accent.darker (0.2f));
                 g.fillPath (p);
-                if (shape == hex) { g.setColour (juce::Colours::white.withAlpha (0.35f)); g.fillRect (r.withHeight (r.getHeight() * 0.42f).reduced (r.getHeight() * 0.42f, 0).translated (0, 1)); }
+                if (shape == hex)
+                {
+                    // polished: a soft light on the upper half, a bright edge
+                    g.saveState(); g.reduceClipRegion (p);
+                    g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.38f), 0, r.getY(), juce::Colours::white.withAlpha (0.0f), 0, r.getCentreY(), false));
+                    g.fillRect (r);
+                    g.restoreState();
+                    g.setColour (juce::Colours::white.withAlpha (0.55f)); g.strokePath (p, juce::PathStrokeType (1.0f));
+                }
             }
             else
             {
                 if (onLight) g.setColour (ink.withAlpha (over ? 0.14f : 0.08f));
-                else if (shape == hex || shape == pebble) g.setColour (juce::Colour (0xff241040).withAlpha (over ? 1.0f : 0.92f));
+                else if (shape == hex || shape == pebble)
+                    g.setGradientFill (juce::ColourGradient (offFill.brighter (over ? 0.35f : 0.18f), r.getX(), r.getY(), offFill.darker (0.2f), r.getX(), r.getBottom(), false));
                 else g.setColour (juce::Colours::white.withAlpha (over ? 0.14f : 0.08f));
                 if (down) g.setColour (juce::Colours::white.withAlpha (0.2f));
                 g.fillPath (p);

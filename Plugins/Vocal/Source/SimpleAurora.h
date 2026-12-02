@@ -22,11 +22,13 @@ public:
         advanced.outline = true;
         advanced.onClick = [this] { if (onAdvanced) onAdvanced(); };
         for (auto* c : { &analyse, &ab, &advanced }) { c->fontSize = 12.5f; addAndMakeVisible (c); }
+        tchk::styleChips ({ &analyse, &ab, &advanced, &tuneOn, &takeKey }, deep);
+        for (auto* k : { &presence, &air, &space }) { k->discTop = juce::Colour (0xff1c3a44); k->discBottom = juce::Colour (0xff050e14); }
 
         const juce::StringArray sn { "Rap clair", "Rap sombre", "Chant pop", juce::String (juce::CharPointer_UTF8 ("R&B aérien")), "Autotune fort" };
         for (int i = 0; i < sn.size(); ++i)
         {
-            auto* c = styles.add (new Chip (sn[i], mint)); c->fontSize = 12.5f;
+            auto* c = styles.add (new Chip (sn[i], mint)); c->fontSize = 12.5f; tchk::styleChips ({ c }, deep);
             c->onClick = [this, i] { applyStyle (i); };
             addAndMakeVisible (c);
         }
@@ -51,7 +53,7 @@ public:
         const juce::StringArray pn { "Niveau", "Autotune", juce::String (juce::CharPointer_UTF8 ("« S » adoucis")), "Couleur", "Compression", "Espace" };
         for (int i = 0; i < 6; ++i)
         {
-            auto* c = steps.add (new Chip (pn[i], mint)); c->fontSize = 11.5f;
+            auto* c = steps.add (new Chip (pn[i], mint)); c->fontSize = 11.5f; tchk::styleChips ({ c }, deep);
             const juce::String id (ids[i]);
             c->onClick = [this, id] { set (id.toRawUTF8(), par (id.toRawUTF8()) > 0.5f ? 0.0f : 1.0f); refresh(); };
             addAndMakeVisible (c);
@@ -66,10 +68,10 @@ public:
         presence.setBounds (40, 156, 170, 186);
         air.setBounds (40, 356, 170, 186);
         space.setBounds (570, 156, 170, 186);
-        tuneOn.setBounds (560, 376, 86, 26); takeKey.setBounds (560, 444, 190, 26);
-        tuneFeel.setBounds (560, 478, 190, 44);
-        for (int i = 0; i < steps.size(); ++i) steps[i]->setBounds (28 + i * 122, 590, 114, 32);
-        advanced.setBounds (640, 738, 112, 30);
+        tuneOn.setBounds (664, 372, 76, 26); takeKey.setBounds (560, 440, 190, 26);
+        tuneFeel.setBounds (560, 474, 190, 44);
+        for (int i = 0; i < steps.size(); ++i) steps[i]->setBounds (40 + i * 117, 594, 112, 30);
+        advanced.setBounds (634, 674, 118, 30);
     }
 
     void tick()
@@ -104,14 +106,14 @@ public:
 
 private:
     VocalProcessor& proc;
-    const juce::Colour mint { 0xff7dffd0 };
+    const juce::Colour mint { 0xff7dffd0 }, deep { 0xff0c3038 };
     tchk::Chip analyse { juce::String (juce::CharPointer_UTF8 ("\xe2\x97\x8e Analyser ma voix")), juce::Colour (0xff7dffd0) }, ab { "A / B", juce::Colour (0xff7dffd0) };
     tchk::Chip advanced { juce::String (juce::CharPointer_UTF8 ("Avancé \xe2\x96\xb8")), juce::Colour (0xff7dffd0) };
     tchk::Chip tuneOn { "OFF", juce::Colour (0xff7dffd0) }, takeKey { juce::String (juce::CharPointer_UTF8 ("Prendre la tonalité de Supernova")), juce::Colour (0xff7dffd0) };
     juce::OwnedArray<tchk::Chip> styles, steps;
-    tchk::MacroKnob presence { juce::String (juce::CharPointer_UTF8 ("Présence")), juce::Colour (0xff7dffd0), juce::Colour (0xff3ac8a0) };
-    tchk::MacroKnob air { "Air", juce::Colour (0xffa8a8ff), juce::Colour (0xffd0d0ff) };
-    tchk::MacroKnob space { "Espace", juce::Colour (0xffff8ae0), juce::Colour (0xffb48cff) };
+    tchk::MacroKnob presence { juce::String (juce::CharPointer_UTF8 ("PRÉSENCE")), juce::Colour (0xff7dffd0), juce::Colour (0xff3ac8a0) };
+    tchk::MacroKnob air { "AIR", juce::Colour (0xffa8a8ff), juce::Colour (0xffd0d0ff) };
+    tchk::MacroKnob space { "ESPACE", juce::Colour (0xffff8ae0), juce::Colour (0xffb48cff) };
     tchk::MacroSlider tuneFeel { "naturel", "robot", juce::Colour (0xff7dffd0), juce::Colour (0xffa8a8ff) };
     tchk::link::Data link;
     juce::String result;
@@ -172,51 +174,75 @@ private:
     void draw (juce::Graphics& g)
     {
         using tchk::LNF;
-        const juce::Colour dim (0xff9ad8c8), card (0xd80a2a3a);
-        // aurora curtains
+        namespace sh = tchk::shapes;
+        const juce::Colour dim (0xff9ad8c8), panelTop (0xff0e3440), panelBottom (0xff04121a), violet (0xffa8a8ff), rose (0xffff8ae0);
         const double t = juce::Time::getMillisecondCounterHiRes() * 0.001;
-        for (int k = 0; k < 3; ++k)
+        // aurora: hundreds of fine rays of light, drifting slowly
+        juce::Random ar (11);
+        for (int i = 0; i < 220; ++i)
         {
-            juce::Path p;
-            for (int x = 0; x <= 780; x += 20)
-            {
-                const juce::Point<float> q ((float) x, 150.0f + 12.0f * (float) k + 14.0f * std::sin ((float) x * 0.012f + (float) t * (0.3f + 0.1f * (float) k) + (float) k));
-                if (x == 0) p.startNewSubPath (q); else p.lineTo (q);
-            }
-            const juce::Colour cols[] = { juce::Colour (0xff7dffd0), juce::Colour (0xffa8a8ff), juce::Colour (0xffff8ae0) };
-            g.setColour (cols[k].withAlpha (0.08f)); g.strokePath (p, juce::PathStrokeType (30.0f));
-            g.setColour (cols[k].withAlpha (0.35f)); g.strokePath (p, juce::PathStrokeType (1.5f));
+            const float base = ar.nextFloat() * 780.0f;
+            const float x = base + 14.0f * std::sin ((float) t * 0.2f + base * 0.01f);
+            const float top = 30.0f + 30.0f * std::sin (base * 0.008f + (float) t * 0.15f);
+            const float h = 90.0f + 110.0f * (0.5f + 0.5f * std::sin (base * 0.013f + (float) t * 0.3f));
+            const float hue = 0.5f + 0.5f * std::sin (base * 0.006f);
+            const juce::Colour col = mint.interpolatedWith (hue > 0.6f ? violet : rose, juce::jlimit (0.0f, 1.0f, (hue - 0.4f) * 1.4f));
+            g.setGradientFill (juce::ColourGradient (col.withAlpha (0.0f), x, top, col.withAlpha (0.05f + 0.12f * ar.nextFloat()), x, top + h, false));
+            g.fillRect (x, top, 1.6f, h);
         }
-        g.setColour (dim); g.setFont (LNF::font (10.5f)); g.drawText ("T C H I S K I B I D I", 28, 20, 260, 14, juce::Justification::centredLeft);
-        g.setColour (mint); g.setFont (LNF::font (32.0f)); g.drawText ("AURORA", 26, 32, 260, 36, juce::Justification::centredLeft);
-        // the microphone, lit by the voice
+        tchk::drawTitle (g, "AURORA", 26.0f, 20.0f, juce::Colour (0xffe0fff4), mint.darker (0.35f), dim);
+
+        // the microphone: chrome, a domed grille lit by the voice
         const float lv = juce::jlimit (0.0f, 1.0f, (proc.outputPeakDb.load() + 40.0f) / 40.0f);
-        const juce::Rectangle<float> head (320, 170, 140, 200);
-        g.setGradientFill (juce::ColourGradient (mint.withAlpha (0.25f + 0.4f * lv), head.getCentreX(), head.getCentreY(), mint.withAlpha (0.0f), head.getCentreX() + 170, head.getCentreY(), true));
-        g.fillEllipse (head.expanded (70));
-        g.setGradientFill (juce::ColourGradient (juce::Colour (0xffe0fff6), head.getX() + 40, head.getY() + 40, juce::Colour (0xff0a4a3a), head.getRight(), head.getBottom(), true));
-        g.fillRoundedRectangle (head, 70.0f);
-        g.saveState(); { juce::Path hp; hp.addRoundedRectangle (head, 70.0f); g.reduceClipRegion (hp); }
-        g.setColour (juce::Colours::white.withAlpha (0.22f));
-        for (float x = head.getX(); x < head.getRight(); x += 9.0f) g.drawVerticalLine ((int) x, head.getY(), head.getBottom());
-        for (float y = head.getY(); y < head.getBottom(); y += 9.0f) g.drawHorizontalLine ((int) y, head.getX(), head.getRight());
-        g.restoreState();
-        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff2a3a4a), 310, 0, juce::Colour (0xffa8c8d8), 390, 0, true));
-        g.fillRoundedRectangle (310, 360, 160, 24, 12); g.fillRect (382.0f, 384.0f, 16.0f, 50.0f); g.fillRoundedRectangle (345, 430, 90, 12, 6);
-        // autotune card
-        tchk::drawCard (g, { 548, 362, 214, 168 }, card, mint.withAlpha (0.35f), 16.0f);
-        tchk::drawTag (g, "AUTOTUNE", 656, 382, dim);
+        const juce::Rectangle<float> head (322, 164, 136, 196);
+        g.setGradientFill (juce::ColourGradient (mint.withAlpha (0.18f + 0.35f * lv), head.getCentreX(), head.getCentreY(), mint.withAlpha (0.0f), head.getCentreX() + 190, head.getCentreY(), true));
+        g.fillEllipse (head.expanded (90));
+        juce::Path hp; hp.addRoundedRectangle (head, 68.0f);
+        g.setColour (juce::Colours::black.withAlpha (0.5f)); g.fillPath (hp, juce::AffineTransform::translation (0, 6));
+        {
+            juce::ColourGradient dome (juce::Colour (0xffd8f6ee), head.getX() + 34, head.getY() + 40, juce::Colour (0xff0c2a30), head.getRight(), head.getBottom(), true);
+            dome.addColour (0.5, juce::Colour (0xff4a8a84));
+            g.setGradientFill (dome); g.fillPath (hp);
+            g.saveState(); g.reduceClipRegion (hp);
+            // woven grille: two diagonal meshes, darker towards the edges
+            for (int k = -20; k < 40; ++k)
+            {
+                const float o = (float) k * 8.0f;
+                g.setColour (juce::Colours::black.withAlpha (0.22f));
+                g.drawLine (head.getX() + o, head.getY(), head.getX() + o - 200.0f, head.getY() + 200.0f, 0.8f);
+                g.drawLine (head.getX() + o - 200.0f, head.getY(), head.getX() + o, head.getY() + 200.0f, 0.8f);
+            }
+            g.setGradientFill (juce::ColourGradient (juce::Colours::black.withAlpha (0.0f), head.getCentreX(), head.getCentreY() - 20, juce::Colours::black.withAlpha (0.55f), head.getRight() + 10, head.getCentreY(), true));
+            g.fillRect (head);
+            g.setColour (juce::Colours::white.withAlpha (0.35f)); g.fillEllipse (head.getX() + 26, head.getY() + 22, 34, 60);
+            g.restoreState();
+            g.setColour (juce::Colours::white.withAlpha (0.6f)); g.strokePath (hp, juce::PathStrokeType (1.2f));
+        }
+        auto chrome = [&] (juce::Rectangle<float> r, float rad)
+        {
+            juce::ColourGradient cg (juce::Colour (0xff2a3640), r.getX(), 0, juce::Colour (0xff1a2228), r.getRight(), 0, false);
+            cg.addColour (0.3, juce::Colour (0xffe8f2f6)); cg.addColour (0.5, juce::Colour (0xff8aa0aa)); cg.addColour (0.7, juce::Colour (0xffc8d8de));
+            g.setGradientFill (cg); g.fillRoundedRectangle (r, rad);
+            g.setColour (juce::Colours::white.withAlpha (0.4f)); g.drawRoundedRectangle (r, rad, 0.8f);
+        };
+        chrome ({ 312, 352, 156, 22 }, 11.0f);
+        chrome ({ 382, 374, 16, 52 }, 3.0f);
+        chrome ({ 342, 424, 96, 12 }, 6.0f);
+
+        // panels
+        sh::drawFacetPanel (g, { 548, 358, 214, 170 }, mint, 16.0f, 6, 0.86f, panelTop, panelBottom);
+        sh::drawFacetPanel (g, { 28, 560, 724, 76 }, mint, 14.0f, 3, 0.7f, panelTop, panelBottom);
+        sh::drawFacetPanel (g, { 28, 648, 594, 82 }, mint, 16.0f, 12, 0.86f, panelTop, panelBottom);
+        tchk::drawTag (g, "AUTOTUNE", 566, 378, dim);
         const int key = (int) par ("tune_key"), sc = (int) par ("tune_scale");
-        g.setColour (LNF::text); g.setFont (LNF::font (13.5f));
-        g.drawText (tchk::AutoTune::keyNames()[key] + " " + tchk::AutoTune::scaleNames()[sc].toLowerCase(), 560, 410, 196, 20, juce::Justification::centredLeft);
-        if (! link.ok) { g.setColour (dim); g.setFont (LNF::font (10.5f, false)); g.drawText (juce::String (juce::CharPointer_UTF8 ("Change la tonalité dans Avancé")), 560, 446, 196, 18, juce::Justification::centredLeft); }
-        tchk::drawTag (g, "LE CHEMIN DE TA VOIX", 28, 568, dim);
-        // what I did, in words
-        tchk::drawCard (g, { 28, 640, 724, 86 }, card, mint.withAlpha (0.35f), 22.0f);
-        tchk::drawTag (g, "CE QUE J'AI FAIT", 48, 652, dim);
-        g.setColour (LNF::text); g.setFont (LNF::font (13.0f, false));
+        g.setColour (LNF::text); g.setFont (LNF::font (14.0f));
+        g.drawText (tchk::AutoTune::keyNames()[key] + " " + tchk::AutoTune::scaleNames()[sc].toLowerCase(), 566, 404, 180, 22, juce::Justification::centredLeft);
+        if (! link.ok) { g.setColour (dim); g.setFont (LNF::font (10.5f, false)); g.drawText (juce::String (juce::CharPointer_UTF8 ("Change la tonalité dans Avancé")), 566, 442, 180, 18, juce::Justification::centredLeft); }
+        tchk::drawTag (g, "LE CHEMIN DE TA VOIX", 46, 572, dim);
+        tchk::drawTag (g, "CE QUE J'AI FAIT", 48, 662, dim);
+        g.setColour (LNF::text); g.setFont (LNF::font (12.5f, false));
         g.drawFittedText (result.isNotEmpty() ? result : juce::String (juce::CharPointer_UTF8 ("Choisis un style, puis clique « Analyser ma voix » pendant que ta voix joue : je règle le reste.")),
-                          48, 672, 684, 44, juce::Justification::topLeft, 2);
-        if (par ("bypass") > 0.5f) { g.setColour (juce::Colour (0xff8ac8ff)); g.setFont (LNF::font (12.0f)); g.drawText (juce::String (juce::CharPointer_UTF8 ("Tu écoutes ta voix BRUTE")), 380, 60, 260, 16, juce::Justification::centredLeft); }
+                          48, 680, 560, 44, juce::Justification::topLeft, 2);
+        if (par ("bypass") > 0.5f) { g.setColour (juce::Colour (0xff8ac8ff)); g.setFont (LNF::font (12.0f)); g.drawText (juce::String (juce::CharPointer_UTF8 ("Tu écoutes ta voix BRUTE")), 380, 62, 260, 16, juce::Justification::centredLeft); }
     }
 };

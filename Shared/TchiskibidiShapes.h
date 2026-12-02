@@ -161,11 +161,12 @@ inline juce::Path facetPath (Rectangle<float> r, float cut, int seed = 0)
     return p;
 }
 
-inline void drawFacetPanel (juce::Graphics& g, Rectangle<float> r, Colour accent, float cut = 22.0f, int seed = 0, float fillAlpha = 0.86f)
+inline void drawFacetPanel (juce::Graphics& g, Rectangle<float> r, Colour accent, float cut = 22.0f, int seed = 0, float fillAlpha = 0.86f,
+                            Colour fillTop = Colour (0xff2c1656), Colour fillBottom = Colour (0xff12082a))
 {
     const auto p = facetPath (r, cut, seed);
     g.setColour (accent.withAlpha (0.10f)); g.strokePath (p, juce::PathStrokeType (12.0f));
-    g.setGradientFill (juce::ColourGradient (Colour (0xff2c1656).withAlpha (fillAlpha), r.getX(), r.getY(), Colour (0xff12082a).withAlpha (fillAlpha), r.getX(), r.getBottom(), false));
+    g.setGradientFill (juce::ColourGradient (fillTop.withAlpha (fillAlpha), r.getX(), r.getY(), fillBottom.withAlpha (fillAlpha), r.getX(), r.getBottom(), false));
     g.fillPath (p);
     // lit facets in the top corners
     {
