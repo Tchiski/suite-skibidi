@@ -201,9 +201,16 @@ public:
         juce::Random r (fx * 977 + 3);
         tilt = (r.nextFloat() - 0.5f) * 0.28f;
     }
+    // LIVE mode: the sticker is a pad you hold (its keyboard key is written on it)
+    bool live = false, held = false;
+    juce::String keyLabel;
+    std::function<void (bool)> onLive;
+    void mouseDown (const juce::MouseEvent& e) override { if (live) { if (onLive) onLive (true); return; } juce::Button::mouseDown (e); }
+    void mouseUp (const juce::MouseEvent& e) override { if (live) { if (onLive) onLive (false); return; } juce::Button::mouseUp (e); }
+
     void paintButton (juce::Graphics& g, bool over, bool down) override
     {
-        const bool on = getToggleState();
+        const bool on = live ? held : getToggleState();
         const auto col = fxColour (fx);
         auto area = getLocalBounds().toFloat();
         auto icon = area.removeFromTop (area.getHeight() - 15.0f).reduced (6.0f, 3.0f);
@@ -225,7 +232,16 @@ public:
         juce::Path gloss; gloss.addTriangle (icon.getX(), icon.getY(), icon.getX() + icon.getWidth() * 0.6f, icon.getY(), icon.getX(), icon.getY() + icon.getHeight() * 0.5f);
         g.setColour (juce::Colours::white.withAlpha (0.25f)); g.fillPath (gloss);
         g.restoreState();
+        if (live && held) { g.setColour (juce::Colours::white.withAlpha (0.3f)); g.fillPath (shape); }
         g.restoreState();
+        if (live)   // the key to press, on a little tab
+        {
+            const juce::Rectangle<float> kr (area.getX() + 2.0f, 1.0f, 17.0f, 15.0f);
+            g.setColour (held ? col : juce::Colour (0xff1a0d2e)); g.fillRoundedRectangle (kr, 4.0f);
+            g.setColour (held ? juce::Colour (0xff1a0d2e) : col); g.setFont (tchk::LNF::font (11.0f));
+            g.drawText (keyLabel, kr, juce::Justification::centred, false);
+            if (held) { g.setColour (col.withAlpha (0.35f)); g.drawEllipse (icon.expanded (4.0f), 3.0f); }
+        }
         // the name, on a little label
         const auto lab = area.reduced (1.0f, 0.5f);
         g.setColour (on ? juce::Colours::white : juce::Colours::white.withAlpha (over ? 0.85f : 0.0f));

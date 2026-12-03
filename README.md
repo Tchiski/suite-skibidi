@@ -149,7 +149,10 @@ Licence JUCE : gratuite pour un usage perso et les petits revenus. Si tu veux ve
 - **Tchiskibidi Synthe** : 152 sons en 8 familles (pads, plucks, leads, cordes, basses, keys, cloches, effets), 4 macros (Brillance, Espace, Mouvement, Attaque) + 8 réglages fins. La comète tire des réglages au hasard, « Revenir » annule, ♥ garde le son dans « Mes sons ».
 - **Tchiskibidi Basse** : 808 et lignes de basse en 8 styles (Trap, Drill, R&B, Afro, Boom bap, Reggaeton, House, Funk), 16 sons, clic droit sur une note = glissé. « Suivre mes accords » : sur la piste Basse, règle « MIDI From » sur ta piste Accords ; après un tour de boucle la basse suit tes accords.
 
-**Tchiskibidi Twist** (effet, sur ta piste instru ou le master) : pose des effets à des moments précis du morceau (tape stop, tape start, ralenti, stutter, reverse, filtres, coupure, écho, vinyle, pompe, lo-fi). Choisis un effet, glisse sur la timeline ; tout se déclenche pile sur les mesures d'Ableton, aussi à l'export. « Saupoudrer » en place tout seul aux fins de phrases.
+**Tchiskibidi Twistybidi** (l'ancien Twist, effet, sur ta piste instru ou le master) : pose des effets à des moments précis du morceau (tape stop, tape start, ralenti, stutter, reverse, filtres, coupure, écho, vinyle, pompe, lo-fi). Choisis un effet, glisse sur la timeline ; tout se déclenche pile sur les mesures d'Ableton, aussi à l'export. « Saupoudrer » en place tout seul aux fins de phrases.
+
+**Mode LIVE de Twistybidi** (onglet LIVE en haut) : chaque sticker est un effet que tu joues **en le maintenant** (souris, touche du clavier écrite sur le sticker, ou note MIDI de Do1 à Do3). Il démarre sur la double croche suivante (ou tout de suite), et au lâcher il s'arrête (ou reste, au choix). Le **FILTRE DJ** rend le son sourd vers la gauche, fin vers la droite. Barre espace = filtre au milieu.
+L’installateur enlève tout seul l’ancien « Tchiskibidi Twist ».
 
 ## Les plugins STYLE : Botanica, West Coast, R&B, Neo Soul, Trap, Funk, Soul, Expérimental, Grains
 
@@ -190,8 +193,8 @@ Tous les sons sont fabriqués par le plugin (aucun sample).
     WAH (Funk), BANDE = vieille bande qui sature et ondule (Soul), MUTATION = notes tordues + grains (Expérimental),
     GRAINS = quantité de grains (Grains).
   - En Expérimental, le 1er bouton s'appelle **CHAOS** (rythmes qui se décalent) ; en Grains, **STUTTER** (bégaiements).
-- **Chaque instrument a sa carte** : le rond pour l'allumer/éteindre, les flèches ◀ ▶ pour choisir parmi **8 sons**,
-  **VOLUME** et **DENSITÉ** (plus ou moins de notes).
+- **Chaque instrument a sa carte** : le rond pour l'allumer/éteindre, les flèches ‹ › pour choisir parmi **8 sons**,
+  la **barre de 16 pas** (ce qu'il joue dans la mesure), **VOLUME** et **DENSITÉ** (plus ou moins de notes).
 
 ### Les variations
 
@@ -199,13 +202,28 @@ Tous les sons sont fabriqués par le plugin (aucun sample).
 - **◀ ▶** à côté : reviens à la variation précédente ou repars vers la suivante. Le compteur montre où tu es (ex. 3 / 7).
 - **↻** sur une carte : nouvelle variation pour **cet instrument seulement**.
 - **Cadenas** sur une carte : **garde** cet instrument. « Nouvelle variation » ne le changera plus.
+- **SURPRENDS-MOI** : tire au sort de **nouveaux sons ET de nouveaux rythmes** pour tous les instruments, sauf ceux qui ont le cadenas. Pas content ? **◀** pour revenir.
 - Tout l'historique est sauvegardé avec ton projet Ableton.
+
+### Favoris
+
+- **♥ GARDER** : sauvegarde la version actuelle (sons, rythmes, réglages) sous un nom.
+- **FAVORIS ▾** (en haut à droite) : recharge un favori, ou supprime-le. Les favoris marchent dans **tous tes projets** (rangés dans *Musique / Tchiskibidi / Favoris*).
+
+### Jouer en live
+
+- **5 pads** à maintenir (souris, touches **A Z E R T**, ou notes MIDI **Do0 à Mi0**) :
+  **FILL** (roulement de batterie), **DROP** (il reste le kick et la basse), **BREAK** (il reste l'ambiance),
+  **MONTÉE** (la tension monte ; au lâcher, ça retombe sur la mesure suivante), **STUTTER** (le son bégaie).
+- **FILTRE DJ** : vers la gauche le son devient sourd, vers la droite il devient fin. Double-clic = retour au milieu.
+- Pour que le clavier marche, clique d'abord une fois dans la fenêtre du plugin.
+- **Grains** a un 5e gros bouton, **INTERF.** : des interférences rythmées et accordées (petits bips, souffles, coupures, bégaiements 8 bits) entre le kick et la caisse claire.
 
 ### Exporter en stems (glisser-déposer)
 
-- Choisis **WAV** (le son) ou **MIDI** (les notes, pour les jouer avec tes propres sons).
+- Un simple **clic** sur un bouton **⠿** choisit **WAV** (le son) ou **MIDI** (les notes, pour les jouer avec tes propres sons).
 - Attrape le bouton **⠿** d'une carte et lâche-le sur une piste d'Ableton : tu obtiens cet instrument seul, 8 mesures au tempo du projet.
-- **GLISSER TOUS LES STEMS** : un fichier par instrument allumé. Maintiens **Cmd** en lâchant pour avoir une piste par fichier.
+- **TOUS LES STEMS** : un fichier par instrument allumé. Maintiens **Cmd** en lâchant pour avoir une piste par fichier.
 - Les fichiers sont rangés dans *Musique / Tchiskibidi / Stems*.
 
 Double-clic sur un bouton = valeur par défaut. La fenêtre s'agrandit par le coin.

@@ -27,7 +27,11 @@ struct Settings
     std::array<int, kLayers> seeds {};
     std::array<bool, kLayers> audible { { true, true, true, true, true, true } };   // stems: which instruments are heard
     bool notesOnly = false;   // MIDI export: only the notes are needed, no sound is computed
+    int perf = 0;             // live pads held: 1 FILL, 2 DROP, 4 BREAK, 8 MONTEE (build-up), 16 STUTTER
+    float djf = 0.0f;         // DJ filter: -1 muffled .. 0 untouched .. +1 thin
+    float interf = 0.0f;      // Grains: rhythmic, tuned interferences
 };
+enum PerfPad { PadFill = 1, PadDrop = 2, PadBreak = 4, PadBuild = 8, PadStutter = 16 };
 
 struct NoteRec { int layer; int pitch; float vel; double startQ, lenQ; };
 
@@ -43,6 +47,9 @@ public:
     std::vector<NoteRec>* recorder = nullptr;     // offline only (MIDI export)
     std::atomic<float> flash { 0.0f }, level { 0.0f };
     std::array<std::atomic<float>, kLayers> layerLevel {};
+    std::array<std::atomic<uint32_t>, kLayers> layerBar {};   // which 16ths each instrument played in the last bar (for the step bars)
+    std::atomic<int> uiStep { -1 };                            // current 16th of the bar
+    std::atomic<float> kickHit { 0.0f }, snareHit { 0.0f };   // for the animations
 
     void prepare (double sampleRate, int maxBlock)
     {
@@ -67,6 +74,12 @@ public:
         for (auto& g : gainSm) g = 0.0f;
         for (auto& l : layerLevel) l = 0.0f;
         lastAmb = -1.0f; lastSig = -1.0f;
+        dropOn = breakOn = buildOn = fillOn = perfStut = suppressDrums = false;
+        dropSm = breakSm = buildSm = djSm = 0.0f; buildProgress = 0.0f; dipLeft = crushLeft = 0; dipG = 1.0f; inT = 1.0f;
+        for (auto* f : { &hpL, &hpR, &lpL, &lpR }) f->reset();
+        hpL.set (20.0f, 0.9f, sr); hpR.set (20.0f, 0.9f, sr); lpL.set (sr * 0.45f, 0.9f, sr); lpR.set (sr * 0.45f, 0.9f, sr);
+        for (auto& m : barMask) m = 0;
+        for (auto& m : layerBar) m = 0;
         updateReverb();
     }
 
@@ -92,6 +105,8 @@ public:
         const float late = id == StyleId::NeoSoul ? sig * 0.04f * sr : 0.0f;
         lateSamples = (int) late;
         float layerPeak[kLayers] {};
+        // live pads: muting is smoothed, DROP and BREAK come back on the next bar
+        const float dropTarget = dropOn ? 1.0f : 0.0f, breakTarget = breakOn ? 1.0f : 0.0f;
         setupGranulator();
         if (s.notesOnly) granActive = false;
         // an instrument that nobody hears (stem export) is not computed, unless the grains need it
@@ -119,12 +134,14 @@ public:
             }
 
             float L[kLayers] {}, R[kLayers] {};
+            dropSm += (dropTarget - dropSm) * 0.004f;
+            breakSm += (breakTarget - breakSm) * 0.004f;
             // 0 drums
             if (needKick)
             {
                 const float k = kick.tick (isr) * 0.95f;
-                const float sn = snare.tick (isr) * 0.55f + clap.tick (isr) * 0.45f;
-                const float h = hat.tick (isr) * 0.3f;
+                const float sn = (snare.tick (isr) * 0.55f + clap.tick (isr) * 0.45f) * (1.0f - dropSm);
+                const float h = hat.tick (isr) * 0.3f * (1.0f - dropSm);
                 L[0] = k + sn + h * (1.0f - hatPan); R[0] = k + sn + h * hatPan;
             }
             // 1 bass
@@ -190,8 +207,10 @@ public:
                     L[5] += gl * granGain; R[5] += gr * granGain;
                     masterGrainL = gl * granMaster; masterGrainR = gr * granMaster;
                 }
-                const float target = (s.on[(size_t) l] && s.audible[(size_t) l]) ? s.vol[(size_t) l] * s.vol[(size_t) l] * 2.0f : 0.0f;
-                gainSm[(size_t) l] += (target - gainSm[(size_t) l]) * 0.002f;
+                float target = (s.on[(size_t) l] && s.audible[(size_t) l]) ? s.vol[(size_t) l] * s.vol[(size_t) l] * 2.0f : 0.0f;
+                if (l >= 2) target *= 1.0f - dropTarget;                        // DROP: only kick + bass
+                if (l == 0 || l == 1 || l == 4) target *= 1.0f - breakTarget;   // BREAK: only the ambience
+                gainSm[(size_t) l] += (target - gainSm[(size_t) l]) * 0.004f;
                 const float g = gainSm[(size_t) l];
                 const float xl = L[l] * g, xr = R[l] * g;
                 if (l < 5 && s.on[(size_t) l]) { const float gv = s.vol[(size_t) l] * s.vol[(size_t) l] * 2.0f; granInL += L[l] * gv; granInR += R[l] * gv; }
@@ -212,6 +231,20 @@ public:
                 const float cl = readFrac (chL, chLen, chPos, dly) * a2, cr = readFrac (chR, chLen, chPos, dry2) * a2;
                 chPos = (chPos + 1) % chLen;
                 dl += cl; dr += cr; sl += cl * 0.5f; srr += cr * 0.5f;
+            }
+            if (id == StyleId::Grains && s.audible[5])
+            {
+                const float ib = interfBip.tick (isr) * 0.22f;
+                float in = 0.0f;
+                if (inT < inDur)
+                {
+                    const float x = inT / inDur;
+                    const float chop = std::sin (kPi * std::fmod (x * 3.0f, 1.0f));
+                    in = interfBp.tick (noise.next()).bp * chop * 0.5f;
+                    inT += isr;
+                }
+                dl += ib * (1.0f - interfPan) + in * interfPan; dr += ib * interfPan + in * (1.0f - interfPan);
+                sl += (ib + in) * 0.3f; srr += (ib + in) * 0.3f;
             }
             if (! s.audible[5] && ! (s.audible[0] && s.audible[1] && s.audible[2] && s.audible[3] && s.audible[4])) masterGrainL = masterGrainR = 0.0f;
             dl += masterGrainL; dr += masterGrainR; sl += masterGrainL * 0.4f; srr += masterGrainR * 0.4f;
@@ -242,6 +275,38 @@ public:
                 l = readFrac (wowL, wowLen, wowPos, d); r = readFrac (wowR, wowLen, wowPos, d);
                 wowPos = (wowPos + 1) % wowLen;
             }
+            // MONTEE: the high-pass rises during the build-up; DJ filter
+            buildSm += ((buildOn ? buildProgress : 0.0f) - buildSm) * 0.0008f;
+            djSm += (s.djf - djSm) * 0.0015f;
+            if (--filtCount <= 0)
+            {
+                filtCount = 16;
+                const float hpFromBuild = 20.0f + 1500.0f * buildSm * buildSm;
+                const float hpFromDj = djSm > 0.0f ? 20.0f * std::pow (350.0f, djSm) : 20.0f;
+                hpL.set (juce::jmax (hpFromBuild, hpFromDj), 0.9f, sr); hpR.set (juce::jmax (hpFromBuild, hpFromDj), 0.9f, sr);
+                const float lpc = djSm < 0.0f ? 20000.0f * std::pow (0.0075f, -djSm) : 20000.0f;
+                lpL.set (juce::jmin (lpc, sr * 0.45f), 0.9f, sr); lpR.set (juce::jmin (lpc, sr * 0.45f), 0.9f, sr);
+            }
+            if (buildSm > 0.002f || std::abs (djSm) > 0.003f)
+            {
+                l = lpL.tick (hpL.tick (l).hp).lp; r = lpR.tick (hpR.tick (r).hp).lp;
+            }
+            // Grains interferences: short dropouts and crushed blips, in rhythm
+            if (dipLeft > 0) { --dipLeft; dipG += (0.15f - dipG) * 0.02f; } else dipG += (1.0f - dipG) * 0.01f;
+            l *= dipG; r *= dipG;
+            if (crushLeft > 0)
+            {
+                --crushLeft;
+                if (--crushHold <= 0) { crushHold = 6; crushL = std::round (l * 10.0f) / 10.0f; crushR = std::round (r * 10.0f) / 10.0f; }
+                l = crushL; r = crushR;
+            }
+            // STUTTER pad: loop the last 16th while held
+            if (s.perf & PadStutter)
+            {
+                if (! perfStut) { perfStut = true; stutSeg = juce::jmax (64, (int) stepSamples); stutStart = (wpos - stutSeg + stLen) % stLen; stutK = 0; stutCrush = 0.0f; flash = 1.0f; }
+                stutRemaining = juce::jmax (stutRemaining, 2 * fadeN + 2);
+            }
+            else if (perfStut) { perfStut = false; stutRemaining = juce::jmin (stutRemaining, fadeN); }
             // Botanica: glitch stutter
             stL[(size_t) wpos] = l; stR[(size_t) wpos] = r;
             if (stutRemaining > 0)
@@ -299,6 +364,15 @@ private:
     std::vector<float> chL, chR; int chLen = 1, chPos = 0; float chorusPh = 0;
     std::vector<float> wowL, wowR; int wowLen = 1, wowPos = 0; float wowPh = 0;
     juce::Reverb reverb; float lastAmb = -1, lastSig = -1;
+    // live pads
+    bool dropOn = false, breakOn = false, buildOn = false, fillOn = false, perfStut = false, suppressDrums = false;
+    long buildStart = 0, fillStart = 0; float buildProgress = 0, dropSm = 0, breakSm = 0, buildSm = 0, djSm = 0;
+    SVF hpL, hpR, lpL, lpR; int filtCount = 0;
+    // interferences (Grains)
+    Ping interfBip; SVF interfBp; float interfPan = 0.5f, inT = 1, inDur = 0.03f, dipG = 1, crushL = 0, crushR = 0; int dipLeft = 0, crushLeft = 0, crushHold = 0;
+    // step bars
+    std::array<uint32_t, kLayers> barMask {}; int curSt = 0;
+    void mark (int layer) { barMask[(size_t) layer] |= 1u << (curSt & 15); }
     bool granActive = false; float granP[4] { 0.5f, 0.5f, 0.2f, 0.2f }, granGain = 0, granMaster = 0, masterGrainL = 0, masterGrainR = 0;
 
     void setupGranulator()
@@ -408,9 +482,10 @@ private:
         const auto& s = settings;
         switch (e.type)
         {
-            case KICK: kick.trig (kit().kick, e.a, sr); break;
+            case KICK: kick.trig (kit().kick, e.a, sr); kickHit = 1.0f; break;
             case SNARE:
             {
+                snareHit = 1.0f;
                 const float crush = id == StyleId::Botanica ? 0.1f + 0.6f * s.macro[2] : 0.0f;
                 snare.trig (kit().snare, e.a, crush, sr);
                 if (kit().clapLayer >= 0) clap.trig ({ 1, 0, 1300, 13, 1.0f }, e.a * 0.8f, 0.0f, sr);
@@ -452,7 +527,7 @@ private:
                 break;
             }
             case FXKEY_OFF: for (auto& k : fxKeys) if (std::abs (k.f - mtof (e.b)) < 0.5f) k.release(); break;
-            case SWEEP: sweep.trig ((int) e.b, e.c, e.a); break;
+            case SWEEP: sweep.trig ((int) e.b, e.c, e.a); barMask[5] |= 1u << (curSt & 15); break;
             case SWEEP2: sweep2.trig ((int) e.b, e.c, e.a); break;
             case BIRD: bird.trig (e.b, e.c, juce::jmax (1, e.len), e.a); birdPan = 0.2f + 0.6f * noise.uni(); break;
             default: break;
@@ -488,10 +563,10 @@ private:
     float doseMul() const { return settings.dose == 0 ? 0.55f : settings.dose == 1 ? 1.0f : 1.45f; }
     float dens (int layer) const { return juce::jlimit (0.0f, 1.6f, settings.dens[(size_t) layer] * 2.0f * doseMul()); }
 
-    void kickAt (float v, int d = 0)  { push (KICK, d, v); record (0, 36, v, 1, d); }
-    void snareAt (float v, int d = 0) { push (SNARE, d + (id == StyleId::NeoSoul ? lateSamples : 0), v); record (0, 38, v, 1, d); }
-    void clapAt (float v, int d = 0)  { push (CLAP, d, v); record (0, 39, v, 1, d); }
-    void hatAt (float v, bool open = false, int d = 0) { push (HAT, d, v, open ? 1.0f : 0.0f, 0.35f + 0.3f * noise.uni()); record (0, open ? 46 : 42, v, 1, d); }
+    void kickAt (float v, int d = 0)  { if (suppressDrums) return; push (KICK, d, v); record (0, 36, v, 1, d); mark (0); }
+    void snareAt (float v, int d = 0) { if (suppressDrums) return; push (SNARE, d + (id == StyleId::NeoSoul ? lateSamples : 0), v); record (0, 38, v, 1, d); mark (0); }
+    void clapAt (float v, int d = 0)  { if (suppressDrums) return; push (CLAP, d, v); record (0, 39, v, 1, d); mark (0); }
+    void hatAt (float v, bool open = false, int d = 0) { if (suppressDrums) return; mark (0); push (HAT, d, v, open ? 1.0f : 0.0f, 0.35f + 0.3f * noise.uni()); record (0, open ? 46 : 42, v, 1, d); }
     void hatRoll (int count, float v)
     {
         const int gap = (int) (stepSamples / (float) count);
@@ -500,6 +575,7 @@ private:
     void bassAt (int pitch, int lenSteps, float rateQ = 2.0f, int d = 0)
     {
         if (id == StyleId::NeoSoul) d += (int) ((float) lateSamples * 0.6f);
+        mark (1);
         push (BASS_ON, d, 0.9f, (float) pitch, quarterHz * rateQ);
         push (BASS_OFF, d + (int) (stepSamples * (float) lenSteps) - 32, 0);
         record (1, pitch, 0.9f, lenSteps, d);
@@ -507,12 +583,14 @@ private:
     void keyAt (int pitch, float vel, int lenSteps, float pan, int d = 0)
     {
         if (id == StyleId::NeoSoul) d += (int) ((float) lateSamples * 0.8f);
+        mark (2);
         push (KEY_ON, d, vel, (float) pitch, pan, (int) (stepSamples * (float) lenSteps));
         record (2, pitch, vel, lenSteps, d);
     }
-    void percAt (float vel, int gm, float toneMul = 1.0f, int d = 0) { push (PERC, d, vel, toneMul, 0.2f + 0.6f * noise.uni()); record (4, gm, vel, 1, d); }
+    void percAt (float vel, int gm, float toneMul = 1.0f, int d = 0) { mark (4); push (PERC, d, vel, toneMul, 0.2f + 0.6f * noise.uni()); record (4, gm, vel, 1, d); }
     void leadAt (int model, int pitch, float vel, int lenSteps, int d = 0, bool reverseSwell = false)
     {
+        mark (5);
         push (LEAD_ON, d, vel, (float) pitch, (float) model, reverseSwell ? -1 : 0);
         push (LEAD_OFF, d + (int) (stepSamples * (float) lenSteps) - 64, 0);
         record (5, pitch, vel, lenSteps, d);
@@ -520,6 +598,7 @@ private:
 
     void fxKeyAt (int model, int pitch, float vel, int lenSteps, float pan, int d = 0)
     {
+        mark (5);
         push (FXKEY_ON, d, vel, (float) pitch, pan, (int) (stepSamples * (float) lenSteps), model);
         record (5, pitch, vel, lenSteps, d);
     }
@@ -543,7 +622,24 @@ private:
         const long bar = (long) std::floor ((double) s / 16.0);
         const int st = (int) (s - bar * 16);
         const Chord c = chordAt (s);
+        curSt = st;
+        if (st == 0)
+        {
+            for (int l = 0; l < kLayers; ++l) { layerBar[(size_t) l] = barMask[(size_t) l]; barMask[(size_t) l] = 0; }
+        }
+        uiStep = st;
+        if (settings.on[3] && st == 0) mark (3);
         padFollow (c, bar, st);
+        // ---- live pads
+        const int held = settings.perf;
+        if (held & PadDrop) dropOn = true; else if (dropOn && st == 0) dropOn = false;
+        if (held & PadBreak) breakOn = true; else if (breakOn && st == 0) breakOn = false;
+        if (held & PadBuild) { if (! buildOn) { buildOn = true; buildStart = s; } }
+        else if (buildOn && st == 0) { buildOn = false; buildProgress = 0; push (SWEEP2, 1, 0.9f, 2.0f, 1.5f); }   // the impact when it drops
+        if (buildOn) buildProgress = juce::jmin (1.0f, (float) (s - buildStart) / 64.0f);
+        if ((held & PadFill) && ! fillOn) fillStart = s;
+        fillOn = (held & PadFill) != 0;
+        suppressDrums = (fillOn || buildOn) && settings.on[0];
         switch (id)
         {
             case StyleId::Botanica:  stepBotanica (bar, st, c); break;
@@ -555,6 +651,46 @@ private:
             case StyleId::Soul:      stepSoul (bar, st, c); break;
             case StyleId::Experimental: stepExperimental (s, bar, st, c); break;
             case StyleId::Grains:    stepGrains (bar, st, c); break;
+        }
+        suppressDrums = false;
+        if (settings.on[0] && (fillOn || buildOn))
+        {
+            curSt = st;
+            if (fillOn)   // a roll on the snare that grows, kick on the downbeat
+            {
+                const int k = (int) ((s - fillStart) % 16);
+                if (st == 0) kickAt (1.0f);
+                snareAt (0.35f + 0.65f * (float) k / 15.0f);
+                if (k >= 8) snareAt (0.3f + 0.5f * (float) k / 15.0f, (int) (stepSamples * 0.5f));
+                if ((st & 1) == 0) hatAt (0.3f);
+            }
+            else          // build-up: four on the floor, then the snare roll speeds up
+            {
+                const float p = buildProgress;
+                if ((st & 3) == 0 && p < 0.85f) kickAt (0.9f);
+                const int every = p < 0.25f ? 4 : p < 0.5f ? 2 : 1;
+                if ((st % every) == 0) snareAt (0.3f + 0.6f * p);
+                if (p >= 0.75f) snareAt (0.3f + 0.6f * p, (int) (stepSamples * 0.5f));
+                if (st == 0 && (int) ((s - buildStart) % 16) == 0) push (SWEEP, 1, 0.5f + 0.4f * p, 0.0f, 16.0f * stepSamples / sr);
+            }
+        }
+        // ---- Grains: interferences, tuned and in rhythm, between kick and snare
+        if (id == StyleId::Grains && settings.interf > 0.01f && settings.on[5])
+        {
+            seedFor (5);
+            if (st != 0 && st != 4 && st != 8 && st != 12 && rr (bar & 1, st, 600) < settings.interf * 0.55f)
+            {
+                const int kind = (int) (rr (bar & 1, st, 601) * 4.0f) & 3;
+                interfPan = 0.15f + 0.7f * rr (bar & 1, st, 602);
+                barMask[5] |= 1u << (st & 15);
+                switch (kind)
+                {
+                    case 0: interfBip.trig (mtof ((float) tone (c, (int) (rr (bar & 1, st, 603) * (float) c.count * 2.0f), 84)), 2.0f, 30.0f, 80.0f, 0.3f, 0.6f + 0.4f * settings.interf, sr, rr (bar & 1, st, 604) < 0.5f ? 6.0f : -4.0f); break;
+                    case 1: interfBp.set (2000.0f + 3000.0f * rr (bar & 1, st, 605), 3.0f, sr); inT = 0.0f; inDur = stepSamples / sr * 0.8f; break;
+                    case 2: dipLeft = (int) (stepSamples * 0.35f); break;
+                    default: crushLeft = (int) (stepSamples * 0.5f); break;
+                }
+            }
         }
     }
 

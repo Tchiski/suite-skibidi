@@ -40,8 +40,29 @@ public:
     //==============================================================================
     // Variations: one seed per instrument. Every change is remembered, so you can go back and
     // forward. A "kept" (locked) instrument never changes when you ask for a new variation.
-    using Seeds = std::array<int, kLayers>;
-    Seeds seedsNow() const { Seeds a {}; for (int i = 0; i < kLayers; ++i) a[(size_t) i] = (int) param (pid ("seed", i)); return a; }
+    using Seeds = std::array<int, 2 * kLayers>;   // the rhythm (seed) then the sound of each instrument
+    Seeds seedsNow() const
+    {
+        Seeds a {};
+        for (int i = 0; i < kLayers; ++i) { a[(size_t) i] = (int) param (pid ("seed", i)); a[(size_t) (kLayers + i)] = (int) param (pid ("snd", i)); }
+        return a;
+    }
+    // SURPRENDS-MOI: new sounds and new rhythms for every instrument that is not locked
+    void surprise()
+    {
+        auto a = seedsNow();
+        bool changed = false;
+        for (int i = 0; i < kLayers; ++i)
+            if (! isLocked (i))
+            {
+                a[(size_t) i] = randomSeed();
+                int snd = seedRng.nextInt (kSounds);
+                if (snd == a[(size_t) (kLayers + i)]) snd = (snd + 1 + seedRng.nextInt (kSounds - 1)) % kSounds;
+                a[(size_t) (kLayers + i)] = snd;
+                changed = true;
+            }
+        if (changed) applyAndRemember (a);
+    }
     bool isLocked (int l) const { return param (pid ("lock", l)) > 0.5f; }
     int historyPos() const { return histPos; }
     int historySize() const { return (int) history.size(); }
@@ -71,6 +92,7 @@ public:
     std::atomic<int> uiMask { 0 }, uiRoot { 0 }, uiSource { 0 };   // 0 none, 1 MIDI, 2 Supernova
     std::atomic<bool> uiPlaying { false }, uiHostPlaying { false };
     std::atomic<double> lastBpm { 0.0 };
+    std::atomic<int> uiPerf { 0 }, uiPerfNow { 0 };   // live pads held in the window / with the computer keyboard
 
     const juce::String getName() const override { return "Tchiskibidi " + u8 (def.title); }
     bool hasEditor() const override { return true; }
@@ -112,6 +134,10 @@ public:
         for (int m = 0; m < 3; ++m)
             l.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { pid ("m", m), 1 }, u8 (d.macroNames[m]), juce::NormalisableRange<float> (0.0f, 1.0f), d.macroDefaults[m], pct));
         l.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { "volume", 1 }, "Volume", juce::NormalisableRange<float> (0.0f, 1.0f), 0.8f, pct));
+        l.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { "djf", 1 }, "Filtre DJ", juce::NormalisableRange<float> (-1.0f, 1.0f), 0.0f,
+            juce::AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return std::abs (v) < 0.02f ? juce::String ("neutre") : (v < 0 ? u8 ("sourd ") : u8 ("aigu ")) + juce::String (juce::roundToInt (std::abs (v) * 100.0f)) + " %"; })));
+        if (d.id == StyleId::Grains)
+            l.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { "interf", 1 }, u8 ("Interférences"), juce::NormalisableRange<float> (0.0f, 1.0f), 0.3f, pct));
         l.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "play", 1 }, u8 ("Écouter (sans Ableton)"), false));
         for (int i = 0; i < kLayers; ++i)
         {
@@ -162,6 +188,9 @@ public:
         }
         for (int m = 0; m < 3; ++m) s.macro[(size_t) m] = param (pid ("m", m));
         s.volume = param ("volume");
+        s.djf = param ("djf");
+        if (styleId == StyleId::Grains) s.interf = param ("interf");
+        s.perf = (uiPerf.load() | midiPerf) & 31;
         for (int i = 0; i < kLayers; ++i) s.seeds[(size_t) i] = (int) param (pid ("seed", i));
         return s;
     }
@@ -189,8 +218,15 @@ public:
         for (const auto meta : midi)
         {
             const auto m = meta.getMessage();
-            if (m.isNoteOn()) held[m.getNoteNumber()] = true;
-            else if (m.isNoteOff()) held[m.getNoteNumber()] = false;
+            const int nn = m.getNoteNumber();
+            if ((m.isNoteOn() || m.isNoteOff()) && nn >= 24 && nn <= 28)   // Do0..Mi0: FILL, DROP, BREAK, MONTEE, STUTTER
+            {
+                const int bit = 1 << (nn - 24);
+                if (m.isNoteOn()) midiPerf |= bit; else midiPerf &= ~bit;
+                continue;
+            }
+            if (m.isNoteOn()) held[nn] = true;
+            else if (m.isNoteOff()) held[nn] = false;
             else if (m.isAllNotesOff() || m.isAllSoundOff()) std::fill (std::begin (held), std::end (held), false);
         }
         midi.clear();
@@ -221,6 +257,7 @@ public:
         uiPlaying = playing; uiHostPlaying = hostPlaying;
 
         engine.settings = currentSettings();
+        uiPerfNow = engine.settings.perf;
 
         for (int ch = 2; ch < buffer.getNumChannels(); ++ch) buffer.clear (ch, 0, n);
         float* L = buffer.getWritePointer (0);
@@ -376,8 +413,70 @@ public:
         return f;
     }
 
+    //==============================================================================
+    // Favourites: whole settings saved under a name, in Music/Tchiskibidi/Favoris (shared by all your projects)
+    juce::File favouritesFile() const
+    {
+        return juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Tchiskibidi").getChildFile ("Favoris")
+                   .getChildFile (juce::File::createLegalFileName (getName()) + ".xml");
+    }
+    std::unique_ptr<juce::XmlElement> readFavourites() const
+    {
+        auto x = juce::XmlDocument::parse (favouritesFile());
+        if (x == nullptr || ! x->hasTagName ("FAVORIS")) x = std::make_unique<juce::XmlElement> ("FAVORIS");
+        return x;
+    }
+    juce::StringArray favouriteNames() const
+    {
+        juce::StringArray n;
+        auto x = readFavourites();
+        for (auto* e : x->getChildIterator()) n.add (e->getStringAttribute ("name"));
+        return n;
+    }
+    void saveFavourite (const juce::String& name)
+    {
+        auto x = readFavourites();
+        auto* e = x->createNewChildElement ("FAV");
+        e->setAttribute ("name", name.isNotEmpty() ? name : u8 ("Favori ") + juce::String (x->getNumChildElements()));
+        e->setAttribute ("date", juce::Time::getCurrentTime().formatted ("%d/%m %H:%M"));
+        if (auto st = apvts.copyState().createXml()) e->addChildElement (st.release());
+        favouritesFile().getParentDirectory().createDirectory();
+        x->writeTo (favouritesFile());
+    }
+    void loadFavourite (int index)
+    {
+        auto x = readFavourites();
+        auto* e = x->getChildElement (index);
+        if (e == nullptr) return;
+        auto* st = e->getChildByName (apvts.state.getType());
+        if (st == nullptr) return;
+        const auto saved = juce::ValueTree::fromXml (*st);
+        for (auto* prm : getParameters())
+            if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (prm))
+            {
+                if (rp->getParameterID() == "play") continue;
+                for (int c = 0; c < saved.getNumChildren(); ++c)
+                {
+                    const auto ch = saved.getChild (c);
+                    if (ch.getProperty ("id").toString() == rp->getParameterID())
+                    {
+                        rp->beginChangeGesture();
+                        rp->setValueNotifyingHost (rp->convertTo0to1 ((float) (double) ch.getProperty ("value")));
+                        rp->endChangeGesture();
+                    }
+                }
+            }
+        applyAndRemember (seedsNow());
+    }
+    void deleteFavourite (int index)
+    {
+        auto x = readFavourites();
+        if (auto* e = x->getChildElement (index)) { x->removeChildElement (e, true); x->writeTo (favouritesFile()); }
+    }
+
 private:
     std::vector<Seeds> history; int histPos = 0;
+    int midiPerf = 0;
     juce::Random seedRng { juce::Time::currentTimeMillis() };
     int randomSeed() { return 1 + seedRng.nextInt (9998); }
 
@@ -386,12 +485,15 @@ private:
         for (int i = 0; i < kLayers; ++i)
         {
             if (! includeLocked && isLocked (i)) continue;
-            if (auto* prm = apvts.getParameter (pid ("seed", i)))
-            {
-                prm->beginChangeGesture();
-                prm->setValueNotifyingHost (prm->convertTo0to1 ((float) a[(size_t) i]));
-                prm->endChangeGesture();
-            }
+            for (int k = 0; k < 2; ++k)
+                if (auto* prm = apvts.getParameter (pid (k == 0 ? "seed" : "snd", i)))
+                {
+                    const float v = (float) a[(size_t) (k * kLayers + i)];
+                    if (std::abs (prm->convertFrom0to1 (prm->getValue()) - v) < 0.5f) continue;
+                    prm->beginChangeGesture();
+                    prm->setValueNotifyingHost (prm->convertTo0to1 (v));
+                    prm->endChangeGesture();
+                }
         }
     }
     void applyAndRemember (const Seeds& a)
@@ -417,8 +519,9 @@ private:
         for (auto& row : juce::StringArray::fromTokens (apvts.state.getProperty ("history").toString(), ";", ""))
         {
             auto f = juce::StringArray::fromTokens (row, ",", "");
-            if (f.size() != kLayers) continue;
-            Seeds a {}; for (int i = 0; i < kLayers; ++i) a[(size_t) i] = juce::jlimit (0, 9999, f[i].getIntValue());
+            if (f.size() != kLayers && f.size() != 2 * kLayers) continue;
+            Seeds a = seedsNow();
+            for (int i = 0; i < f.size(); ++i) a[(size_t) i] = juce::jlimit (0, i < kLayers ? 9999 : kSounds - 1, f[i].getIntValue());
             history.push_back (a);
         }
         if (history.empty()) { resetHistory(); return; }

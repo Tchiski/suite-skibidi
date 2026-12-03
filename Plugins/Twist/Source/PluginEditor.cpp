@@ -22,6 +22,8 @@ namespace
         return p;
     }
     const juce::Point<float> reelL { 70.0f, 221.0f }, reelR { 810.0f, 221.0f };
+    // the 25 stickers on the keyboard (AZERTY), in order
+    const juce::String liveKeys ("AZERTYUIOPQSDFGHJKLMWXCVB");
 }
 
 TwistEditor::TwistEditor (TwistProcessor& p)
@@ -93,10 +95,59 @@ TwistEditor::TwistEditor (TwistProcessor& p)
 
     for (juce::Component* c : std::initializer_list<juce::Component*> { &timeline, &scroll, &delB, &sprinkleB, &followB, &magnetB, &badge, &presetBox, &heartButton })
         content.addAndMakeVisible (c);
+
+    // ---- LIVE
+    for (int i = 0; i < NumFx; ++i)
+    {
+        fxChips[i]->keyLabel = liveKeys.substring (i, i + 1);
+        fxChips[i]->onLive = [this, i] (bool down) { livePress (i, down, 0); };
+    }
+    for (auto* c : { &liveTab, &tlTab }) { c->fontSize = 12.0f; content.addAndMakeVisible (c); }
+    liveTab.onClick = [this] { setLiveMode (true); };
+    tlTab.onClick = [this] { setLiveMode (false); };
+    auto bindChoice = [this] (tchk::Chip& a, tchk::Chip& b, const char* id)
+    {
+        auto refresh = [this, &a, &b, id] { const bool on = audioProcessor.apvts.getRawParameterValue (id)->load() > 0.5f; a.setToggleState (! on, juce::dontSendNotification); b.setToggleState (on, juce::dontSendNotification); };
+        auto set = [this, id, refresh] (bool v) { if (auto* prm = audioProcessor.apvts.getParameter (id)) { prm->beginChangeGesture(); prm->setValueNotifyingHost (v ? 1.0f : 0.0f); prm->endChangeGesture(); } refresh(); };
+        a.onClick = [set] { set (false); };
+        b.onClick = [set] { set (true); };
+        a.fontSize = b.fontSize = 11.0f;
+        content.addAndMakeVisible (a); content.addAndMakeVisible (b);
+        refresh();
+    };
+    bindChoice (quantNow, quantBeat, "liveQuant");
+    bindChoice (relStop, relKeep, "liveLatch");
+    relStop.onClick = [this, f = relStop.onClick] { f(); latched = 0; pushHeld(); };
+    relKeep.onClick = [this, f = relKeep.onClick] { f(); latched = 0; mouseHeld = keyHeld = 0; pushHeld(); };
+    for (auto* s : { &liveAmount, &liveCurve, &liveMix })
+    {
+        s->setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+        s->setTextBoxStyle (juce::Slider::TextBoxBelow, false, 70, 16);
+        s->setColour (juce::Slider::rotarySliderFillColourId, coral);
+        s->setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
+        s->getProperties().set ("tk", "orbit");
+        content.addChildComponent (s);
+    }
+    liveAtt.push_back (std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (p.apvts, "liveAmt", liveAmount));
+    liveAtt.push_back (std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (p.apvts, "liveCurve", liveCurve));
+    liveAtt.push_back (std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (p.apvts, "liveMix", liveMix));
+    djSlider.setSliderStyle (juce::Slider::LinearHorizontal);
+    djSlider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+    djSlider.setColour (juce::Slider::thumbColourId, juce::Colours::white);
+    djSlider.setColour (juce::Slider::trackColourId, coral);
+    djSlider.setColour (juce::Slider::backgroundColourId, juce::Colour (0xff3a2460));
+    djSlider.setPopupDisplayEnabled (true, true, &content);
+    content.addChildComponent (djSlider);
+    liveAtt.push_back (std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (p.apvts, "djf", djSlider));
+    djSlider.setDoubleClickReturnValue (true, 0.0);
+    content.addChildComponent (livePanel);
+    addKeyListener (this);
+    setWantsKeyboardFocus (true);
     layout();
     addInfo (66, 490, TK_FR ("Choisis un effet, puis glisse sur la timeline.||25 effets fous en 4 familles : TEMPS (tape stop, bullet time, disque rayé...), HACHAGE (rafale, hoquet, bug 8-bit...), VOIX FOLLES (hélium, démon, ascenseur...), ESPACE FOU (toupie, trou noir, fantôme...).|AIMANT : les petits triangles sur la timeline sont les coups du morceau (kick, snare...), repérés pendant la lecture. Les zones se collent dessus.|Mets Twist sur ta piste instru (ou le master). Tu poses des effets à des moments précis : un tape stop avant le refrain, une coupure sur le dernier temps, un filtre qui monte...|POSER : clique un effet, puis glisse sur la timeline à l'endroit voulu.|MODIFIER : clique une zone, règle-la en bas, tire son bord droit pour l'allonger, glisse-la pour la déplacer.|EFFACER : sélectionne la zone et clique Effacer (ou Suppr).|Tout est calé sur les mesures d'Ableton : chaque effet se déclenche pile au bon moment, à chaque lecture et dans l'export (bounce)."), "Twist");
     addInfo (332, 64, TK_FR ("Twist place des effets tout seul.||Il pose de petits effets aux bons endroits : fins de phrases de 4 et 8 mesures, avant les changements de partie (tape stop, coupure, filtre, stutter...). Reclique pour d'autres idées.|L'image du morceau (la forme d'onde) se dessine pendant que tu le joues."), "Saupoudrer");
     windowShape = [] { return cassetteShape(); };
+    setLiveMode (! audioProcessor.apvts.state.hasProperty ("uiLive") || (bool) audioProcessor.apvts.state.getProperty ("uiLive"));
     gearBounds = { 818, 14, 26, 26 };
     finishSetup (71, {});
     refreshFromState();
@@ -104,7 +155,120 @@ TwistEditor::TwistEditor (TwistProcessor& p)
     startTimerHz (30);
 }
 
-TwistEditor::~TwistEditor() { stopTimer(); scroll.removeListener (this); }
+TwistEditor::~TwistEditor() { stopTimer(); removeKeyListener (this); audioProcessor.uiHeld = 0; scroll.removeListener (this); }
+
+void TwistEditor::setLiveMode (bool live)
+{
+    liveMode = live;
+    audioProcessor.apvts.state.setProperty ("uiLive", live, nullptr);
+    liveTab.setToggleState (live, juce::dontSendNotification);
+    tlTab.setToggleState (! live, juce::dontSendNotification);
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &timeline, &scroll, &sprinkleB, &followB, &magnetB, &delB, &amount, &curve, &mix, &badge })
+        c->setVisible (! live);
+    for (auto* c : densChips) c->setVisible (! live);
+    for (auto* c : zoomChips) c->setVisible (! live);
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &livePanel, &quantNow, &quantBeat, &relStop, &relKeep, &liveAmount, &liveCurve, &liveMix, &djSlider })
+        c->setVisible (live);
+    for (int i = 0; i < fxChips.size(); ++i) { fxChips[i]->live = live; fxChips[i]->held = false; fxChips[i]->repaint(); }
+    if (! live) { mouseHeld = keyHeld = latched = 0; pushHeld(); for (int k = 0; k < fxChips.size(); ++k) fxChips[k]->setToggleState (k == chosenFx, juce::dontSendNotification); }
+    else grabKeyboardFocus();
+    content.repaint();
+}
+
+void TwistEditor::pushHeld()
+{
+    const bool latch = audioProcessor.apvts.getRawParameterValue ("liveLatch")->load() > 0.5f;
+    audioProcessor.uiHeld = latch ? latched : (mouseHeld | keyHeld);
+}
+
+void TwistEditor::livePress (int fx, bool down, int source)
+{
+    if (! liveMode || fx < 0 || fx >= NumFx) return;
+    const juce::uint32 bit = 1u << fx;
+    const bool latch = audioProcessor.apvts.getRawParameterValue ("liveLatch")->load() > 0.5f;
+    if (down) { liveSel = fx; if (source == 0) grabKeyboardFocus(); }
+    if (latch) { if (down) latched ^= bit; }
+    else
+    {
+        auto& m = source == 0 ? mouseHeld : keyHeld;
+        if (down) m |= bit; else m &= ~bit;
+    }
+    pushHeld();
+    content.repaint();
+}
+
+bool TwistEditor::keyPressed (const juce::KeyPress& k, juce::Component*)
+{
+    if (! liveMode || k.getModifiers().isCommandDown()) return false;
+    if (k == juce::KeyPress::spaceKey) { djSlider.setValue (0.0, juce::sendNotificationSync); return true; }
+    const int idx = liveKeys.indexOfChar (juce::CharacterFunctions::toUpperCase (k.getTextCharacter()));
+    if (idx < 0) return false;
+    if (! (keyHeld & (1u << idx)))
+    {
+        keyCodes[(size_t) idx] = k.getKeyCode();
+        livePress (idx, true, 1);
+    }
+    return true;
+}
+
+bool TwistEditor::keyStateChanged (bool, juce::Component*)
+{
+    if (! liveMode || keyHeld == 0) return false;
+    for (int i = 0; i < NumFx; ++i)
+        if ((keyHeld & (1u << i)) && ! juce::KeyPress::isKeyCurrentlyDown (keyCodes[(size_t) i]))
+            livePress (i, false, 1);
+    return false;
+}
+
+void TwistEditor::LivePanel::paint (juce::Graphics& g)
+{
+    auto r = getLocalBounds().toFloat();
+    const auto tape = tchk::shapes::tornPath (r.reduced (1.0f), 5, 7.0f, true, false);
+    g.setColour (juce::Colour (0xff1a0e30).withAlpha (0.94f)); g.fillPath (tape);
+    g.setColour (juce::Colours::white.withAlpha (0.12f)); g.strokePath (tape, juce::PathStrokeType (1.2f));
+    auto& ap = ed.audioProcessor;
+    const int now = ap.liveFx.load();
+    const auto col = now >= 0 ? fxColour (now) : juce::Colours::white;
+    // the sound, as bars (newest on the right)
+    const int pos = ap.scopePos.load();
+    const float h = r.getHeight(), mid = h * 0.58f, w = (r.getWidth() - 24.0f) / (float) TwistProcessor::scopeLen;
+    for (int k = 0; k < TwistProcessor::scopeLen; ++k)
+    {
+        const int idx = (pos + 1 + k) % TwistProcessor::scopeLen;
+        const float v = juce::jmin (1.0f, ap.scope[(size_t) idx].load() * 1.3f);
+        const bool recent = k > TwistProcessor::scopeLen - 40;
+        g.setColour ((now >= 0 && recent ? col : juce::Colours::white).withAlpha (recent ? 0.75f : 0.3f));
+        g.fillRect (12.0f + (float) k * w, mid - v * h * 0.32f, juce::jmax (1.0f, w - 1.0f), juce::jmax (1.0f, v * h * 0.64f));
+    }
+    g.setColour (juce::Colours::white.withAlpha (0.55f)); g.setFont (LNF::font (10.0f));
+    g.drawText ("EN DIRECT", 14, 8, 100, 14, juce::Justification::centredLeft);
+    // what is held
+    float x = 92.0f;
+    const auto mask = ap.liveMask.load();
+    if (mask == 0)
+    {
+        g.setColour (LNF::textDim); g.setFont (LNF::font (11.5f, false));
+        g.drawText (TK_FR ("maintiens une touche (A, Z, E...) ou un sticker : l'effet joue tant que tu tiens"), (int) x, 6, (int) r.getWidth() - 100, 18, juce::Justification::centredLeft);
+    }
+    for (int i = 0; i < NumFx && x < r.getWidth() - 60.0f; ++i)
+    {
+        if (! (mask & (1u << i))) continue;
+        const auto txt = liveKeys.substring (i, i + 1) + " · " + fxNames()[i];
+        const float tw = juce::GlyphArrangement::getStringWidth (LNF::font (11.0f), txt) + 16.0f;
+        g.setColour (fxColour (i).withAlpha (i == now ? 1.0f : 0.5f)); g.fillRoundedRectangle (x, 6.0f, tw, 18.0f, 9.0f);
+        g.setColour (juce::Colour (0xff1a0d2e)); g.setFont (LNF::font (11.0f));
+        g.drawText (txt, juce::Rectangle<float> (x, 6.0f, tw, 18.0f), juce::Justification::centred, false);
+        x += tw + 6.0f;
+    }
+    if (now >= 0)
+    {
+        g.setColour (col); g.setFont (LNF::font (26.0f));
+        g.drawText (fxNames()[now], getLocalBounds().withTrimmedTop (28).withHeight (36), juce::Justification::centred, false);
+    }
+    g.setColour (LNF::textDim.withAlpha (0.6f)); g.setFont (LNF::font (9.5f, false));
+    g.drawText (TK_FR ("clavier : A à B (rangées AZERTY) · MIDI : Do1 à Do3 · plusieurs touches : la dernière gagne · Espace : filtre DJ au milieu"),
+                10, getHeight() - 16, getWidth() - 20, 12, juce::Justification::centred, false);
+}
 
 void TwistEditor::layout()
 {
@@ -133,6 +297,12 @@ void TwistEditor::layout()
     badge.setBounds (600, 410 + DY, 260, 40);
     heartButton.setBounds (600, 462 + DY, 26, 26);
     presetBox.setBounds (632, 462 + DY, 228, 26);
+    liveTab.setBounds (548, 16, 96, 26); tlTab.setBounds (648, 16, 104, 26);
+    quantNow.setBounds (88, 60, 112, 28); quantBeat.setBounds (204, 60, 112, 28);
+    relStop.setBounds (414, 60, 104, 28); relKeep.setBounds (522, 60, 92, 28);
+    livePanel.setBounds (tlArea);
+    liveAmount.setBounds (X0 + 320, 424 + DY, 76, 80); liveCurve.setBounds (X0 + 396, 424 + DY, 76, 80); liveMix.setBounds (X0 + 472, 424 + DY, 76, 80);
+    djSlider.setBounds (600, 384 + DY + 4, 260, 28);
 }
 
 void TwistEditor::paintContent (juce::Graphics& g)
@@ -146,7 +316,7 @@ void TwistEditor::paintContent (juce::Graphics& g)
         const juce::Rectangle<float> label (14, 14, 852, 346);
         g.setColour (juce::Colour (0xff3a2460)); g.fillRoundedRectangle (label, 14);
         const juce::Colour stripes[] = { coral, juce::Colour (0xffffb84d), juce::Colour (0xffff4fd8) };
-        for (int i = 0; i < 3; ++i) { g.setColour (stripes[i]); g.fillRect (label.getX() + 140.0f, label.getY() + 12.0f + 7.0f * (float) i, label.getWidth() - 260.0f, 4.0f); }
+        for (int i = 0; i < 3; ++i) { g.setColour (stripes[i]); g.fillRect (label.getX() + 140.0f, label.getY() + 12.0f + 7.0f * (float) i, 380.0f, 4.0f); }
         // the clear window of the tape, with the two reels
         const juce::Rectangle<float> win (22, 92, 836, 258);
         g.setColour (juce::Colour (0xff0c0716)); g.fillRoundedRectangle (win, 40);
@@ -196,7 +366,19 @@ void TwistEditor::paintContent (juce::Graphics& g)
         }
     }
     g.setColour (LNF::textDim); g.setFont (LNF::font (10.0f));
-    g.drawText ("MESURES", 340, 66, 76, 16, juce::Justification::centredRight);
+    if (liveMode)
+    {
+        g.drawText (TK_FR ("DÉMARRE"), 20, 66, 64, 16, juce::Justification::centredRight);
+        g.drawText (TK_FR ("AU LÂCHER"), 330, 66, 80, 16, juce::Justification::centredRight);
+        g.drawText (TK_FR ("tu tiens = l'effet joue · tu lâches = ça revient"), 620, 66, 240, 16, juce::Justification::centredLeft);
+        g.setColour (juce::Colours::white); g.setFont (LNF::font (13.0f));
+        g.drawText ("FILTRE DJ", 600, 368 + DY + 2, 260, 16, juce::Justification::centred);
+        g.setColour (juce::Colour (0xffff5f4d)); g.setFont (LNF::font (10.0f));
+        g.drawText (TK_FR ("◀ SOURD"), 600, 368 + DY + 2, 100, 16, juce::Justification::centredLeft);
+        g.setColour (juce::Colour (0xff3de8ff));
+        g.drawText (TK_FR ("AIGU ▶"), 760, 368 + DY + 2, 100, 16, juce::Justification::centredRight);
+    }
+    else g.drawText ("MESURES", 340, 66, 76, 16, juce::Justification::centredRight);
     // the edit card: a piece of tape-sealed paper
     {
         const juce::Rectangle<float> card ((float) X0, 404.0f + DY, 568.0f, 128.0f);
@@ -224,7 +406,7 @@ void TwistEditor::overContent (juce::Graphics& g)
     // the two reels turn while the song plays (the left one full of tape, the right one almost empty)
     {
         const double pb = audioProcessor.playBeat.load();
-        const float a = pb >= 0 ? (float) pb * 1.3f : 0.0f;
+        const float a = pb >= 0 ? (float) pb * 1.3f : (audioProcessor.liveFx.load() >= 0 ? (float) juce::Time::getMillisecondCounterHiRes() * 0.004f : 0.0f);
         auto reel = [&] (juce::Point<float> c, float tape, float rot)
         {
             g.setColour (juce::Colour (0xff3a2418)); g.fillEllipse (c.x - tape, c.y - tape, tape * 2, tape * 2);
@@ -248,6 +430,23 @@ void TwistEditor::overContent (juce::Graphics& g)
         g.drawLine (reelL.x + 10, reelL.y + 46, reelR.x - 10, reelR.y + 30, 2.0f);
     }
     const juce::Rectangle<float> badgeR ((float) X0 + 14, 418 + DY, 56, 56);
+    if (liveMode)
+    {
+        const int fx = audioProcessor.liveFx.load() >= 0 ? audioProcessor.liveFx.load() : liveSel;
+        const auto c = fxColour (fx);
+        const auto shp = twist::stickerShape (fx, badgeR);
+        g.setColour (juce::Colours::white); g.strokePath (shp, juce::PathStrokeType (5.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour (c); g.fillPath (shp);
+        g.setColour (juce::Colour (0xff1a0d2e)); g.setFont (LNF::font (22.0f));
+        g.drawText (liveKeys.substring (fx, fx + 1), badgeR, juce::Justification::centred, false);
+        g.setColour (c); g.setFont (LNF::font (16.0f));
+        g.drawText (fxNames()[fx], X0 + 84, 414 + DY, 230, 22, juce::Justification::centredLeft);
+        g.setColour (LNF::textDim); g.setFont (LNF::font (10.5f));
+        g.drawText (TK_FR ("touche ") + liveKeys.substring (fx, fx + 1) + TK_FR (" · note MIDI ") + juce::MidiMessage::getMidiNoteName (36 + fx, true, true, 3), X0 + 84, 436 + DY, 230, 16, juce::Justification::centredLeft);
+        g.setFont (LNF::font (11.5f, false)); g.setColour (LNF::text);
+        g.drawFittedText (fxHelp()[fx], X0 + 84, 454 + DY, 230, 48, juce::Justification::topLeft, 3);
+        return;
+    }
     if (selected < 0 || selected >= (int) zones.size())
     {
         g.setColour (juce::Colours::white.withAlpha (0.08f)); g.fillEllipse (badgeR);
@@ -325,6 +524,18 @@ void TwistEditor::scrollBarMoved (juce::ScrollBar*, double start) { viewStart = 
 
 void TwistEditor::timerCallback()
 {
+    if (liveMode)
+    {
+        const auto m = audioProcessor.liveMask.load();
+        if (m != shownMask)
+        {
+            shownMask = m;
+            for (int i = 0; i < fxChips.size(); ++i) { const bool h = (m >> i) & 1u; if (fxChips[i]->held != h) { fxChips[i]->held = h; fxChips[i]->repaint(); } }
+        }
+        livePanel.repaint();
+        content.repaint (juce::Rectangle<int> (0, 92, 880, 270));
+        content.repaint (juce::Rectangle<int> (X0, 362, 330, 130));
+    }
     if (audioProcessor.stateVersion.load() != lastVersion) refreshFromState();
     const double pb = audioProcessor.playBeat.load();
     if (pb >= 0 && followB.getToggleState() && (pb < viewStart || pb > viewStart + viewBars * 4.0))

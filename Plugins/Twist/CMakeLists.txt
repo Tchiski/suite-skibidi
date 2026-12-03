@@ -1,15 +1,15 @@
 juce_add_plugin(TchiskibidiTwist
     COMPANY_NAME "Tchiskibidi"
-    PRODUCT_NAME "Tchiskibidi Twist"
+    PRODUCT_NAME "Tchiskibidi Twistybidi"
     BUNDLE_ID com.tchiskibidi.twist
     PLUGIN_MANUFACTURER_CODE Tchk
     PLUGIN_CODE Ttwi
     FORMATS VST3 AU Standalone
     IS_SYNTH FALSE
-    NEEDS_MIDI_INPUT FALSE
+    NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT FALSE
     IS_MIDI_EFFECT FALSE
-    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS TRUE
     COPY_PLUGIN_AFTER_BUILD FALSE
     VST3_CATEGORIES Fx
     AU_MAIN_TYPE kAudioUnitType_Effect)

@@ -78,14 +78,14 @@ class TwistProcessor : public juce::AudioProcessor
 {
 public:
     TwistProcessor();
-    const juce::String getName() const override { return "Tchiskibidi Twist"; }
+    const juce::String getName() const override { return "Tchiskibidi Twistybidi"; }
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
-    bool acceptsMidi() const override { return false; }
+    bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 3.0; }
@@ -108,6 +108,13 @@ public:
     std::atomic<int> activeZone { -1 };
     std::atomic<float> outputPeakDb { -100.0f };
     std::atomic<int> stateVersion { 0 };
+    // LIVE: effects held with the keyboard / mouse (editor) or MIDI notes Do1..Do3 (36..60)
+    std::atomic<juce::uint32> uiHeld { 0 };          // set by the editor
+    std::atomic<juce::uint32> liveMask { 0 };        // everything held right now (for the display)
+    std::atomic<int> liveFx { -1 };                  // the effect playing right now (-1: none)
+    static constexpr int scopeLen = 160;
+    std::array<std::atomic<float>, scopeLen> scope;  // recent levels, for the LIVE window
+    std::atomic<int> scopePos { 0 };
     // a picture of the song built while it plays: level per quarter of a beat, for 128 bars
     static constexpr int thumbLen = 128 * 16;
     std::array<std::atomic<float>, thumbLen> thumb;
@@ -139,6 +146,14 @@ private:
     juce::Reverb ghostVerb;
     float envFast = 0, envSlow = 0; double lastHitBeat = -10;
     float pitchShift (int ch, double wAbs, double ratio);
+    // live
+    juce::uint32 midiHeld = 0, lastMask = 0;
+    std::vector<int> pressOrder;     // most recent last
+    int liveTop = -1, liveArmedFx = -1; long long liveWaitStep = 0; bool liveRunning = false; int liveSerial = 0;
+    twist::Zone curSpec;
+    // DJ filter
+    juce::dsp::StateVariableTPTFilter<float> djLp, djHp; float djSm = 0.0f;
+    float scopeAcc = 0.0f; int scopeCount = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TwistProcessor)
 };

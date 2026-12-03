@@ -10,6 +10,7 @@ TwistProcessor::TwistProcessor()
 {
     for (auto& t : thumb) t.store (0.0f);
     for (auto& h : hits) h.store (false);
+    for (auto& v : scope) v.store (0.0f);
     // a first example: a roll before bar 3, tape stop at the end of bar 4, a spin in bar 6, a black hole at the end
     std::vector<Zone> z { { Roll, 6.0, 8.0, 0.9f, 0.5f, 1.0f }, { TapeStop, 15.0, 16.0, 0.9f, 0.5f, 1.0f }, { Spin, 20.0, 24.0, 0.8f, 0.5f, 1.0f }, { BlackHole, 29.0, 32.0, 0.9f, 0.5f, 1.0f } };
     apvts.state.setProperty ("zones", toString (z), nullptr);
@@ -20,6 +21,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout TwistProcessor::createLayout
 {
     juce::AudioProcessorValueTreeState::ParameterLayout l;
     l.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "active", 1 }, "Actif", true));
+    auto pct = juce::AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return juce::String (juce::roundToInt (v * 100.0f)) + " %"; });
+    l.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "liveQuant", 1 }, TK_FR ("LIVE : démarre sur le temps"), true));
+    l.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "liveLatch", 1 }, TK_FR ("LIVE : l'effet reste au lâcher"), false));
+    l.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { "liveAmt", 1 }, TK_FR ("LIVE : intensité"), juce::NormalisableRange<float> (0.0f, 1.0f), 0.8f, pct));
+    l.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { "liveCurve", 1 }, "LIVE : courbe", juce::NormalisableRange<float> (0.0f, 1.0f), 0.5f, pct));
+    l.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { "liveMix", 1 }, "LIVE : mix", juce::NormalisableRange<float> (0.0f, 1.0f), 1.0f, pct));
+    l.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { "djf", 1 }, "Filtre DJ", juce::NormalisableRange<float> (-1.0f, 1.0f), 0.0f,
+        juce::AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return std::abs (v) < 0.02f ? juce::String ("neutre") : (v < 0 ? TK_FR ("sourd ") : TK_FR ("aigu ")) + juce::String (juce::roundToInt (std::abs (v) * 100.0f)) + " %"; })));
     return l;
 }
 
@@ -41,6 +50,9 @@ void TwistProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     ghostVerb.setSampleRate (sampleRate);
     juce::Reverb::Parameters rp; rp.roomSize = 0.92f; rp.damping = 0.3f; rp.wetLevel = 1.0f; rp.dryLevel = 0.0f; rp.width = 1.0f; ghostVerb.setParameters (rp);
     curZone = -1;
+    djLp.prepare (spec); djLp.setType (juce::dsp::StateVariableTPTFilterType::lowpass); djLp.setCutoffFrequency (20000.0f); djLp.setResonance (0.9f);
+    djHp.prepare (spec); djHp.setType (juce::dsp::StateVariableTPTFilterType::highpass); djHp.setCutoffFrequency (20.0f); djHp.setResonance (0.9f);
+    pressOrder.clear(); liveTop = -1; liveRunning = false; liveArmedFx = -1;
 }
 
 void TwistProcessor::setZones (const std::vector<Zone>& z)
@@ -101,7 +113,7 @@ float TwistProcessor::pitchShift (int ch, double wAbs, double ratio)
     return readAt (ch, wAbs - 1.0 - p1 * W) * g1 + readAt (ch, wAbs - 1.0 - p2 * W) * g2;
 }
 
-void TwistProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+void TwistProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
     const int n = buffer.getNumSamples(), chans = juce::jmin (2, buffer.getNumChannels());
@@ -119,6 +131,44 @@ void TwistProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
             if (auto b = pos->getBpm()) bpm = *b;
         }
     const bool active = apvts.getRawParameterValue ("active")->load() > 0.5f;
+    // ---- LIVE: which effects are held (MIDI notes 36..60 = the 25 stickers)
+    const bool latch = apvts.getRawParameterValue ("liveLatch")->load() > 0.5f;
+    for (const auto meta : midi)
+    {
+        const auto m = meta.getMessage();
+        const int nn = m.getNoteNumber() - 36;
+        if (nn < 0 || nn >= NumFx) continue;
+        const juce::uint32 bit = 1u << nn;
+        if (m.isNoteOn()) midiHeld = latch ? (midiHeld ^ bit) : (midiHeld | bit);
+        else if (m.isNoteOff() && ! latch) midiHeld &= ~bit;
+    }
+    const juce::uint32 mask = (uiHeld.load() | midiHeld) & ((1u << NumFx) - 1u);
+    if (mask != lastMask)
+    {
+        for (int k = 0; k < NumFx; ++k)
+        {
+            const juce::uint32 bit = 1u << k;
+            if ((mask & bit) && ! (lastMask & bit)) pressOrder.push_back (k);
+            if (! (mask & bit) && (lastMask & bit)) pressOrder.erase (std::remove (pressOrder.begin(), pressOrder.end(), k), pressOrder.end());
+        }
+        lastMask = mask;
+        const int top = pressOrder.empty() ? -1 : pressOrder.back();
+        if (top != liveTop)
+        {
+            liveTop = top;
+            if (top < 0) { liveRunning = false; liveArmedFx = -1; }
+            else
+            {
+                const bool quant = apvts.getRawParameterValue ("liveQuant")->load() > 0.5f && isPlaying;
+                liveArmedFx = top; liveWaitStep = (long long) std::floor (ppq * 4.0);
+                liveRunning = ! quant;
+                if (liveRunning) ++liveSerial;
+            }
+        }
+    }
+    liveMask = mask;
+    const float liveAmt = apvts.getRawParameterValue ("liveAmt")->load(), liveCurve = apvts.getRawParameterValue ("liveCurve")->load(), liveMix = apvts.getRawParameterValue ("liveMix")->load();
+    const float djTarget = apvts.getRawParameterValue ("djf")->load();
     playing = isPlaying;
     playBeat = isPlaying ? ppq : -1.0;
     const double spb = sr * 60.0 / juce::jmax (20.0, bpm);   // samples per beat
@@ -133,11 +183,18 @@ void TwistProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
         const double wAbs = (double) wcount;
         const double beat = ppq + (double) i / spb;
 
-        // which zone are we in?
+        // a held LIVE effect wins; otherwise the zones of the timeline
+        if (liveArmedFx >= 0 && ! liveRunning && (long long) std::floor (beat * 4.0) != liveWaitStep) { liveRunning = true; ++liveSerial; }
         int z = -1;
-        if (isPlaying && active)
+        Zone spec;
+        if (liveArmedFx >= 0 && liveRunning)
+        {
+            z = 100000 + liveSerial;
+            spec.fx = liveArmedFx; spec.start = 0; spec.end = 2.0; spec.amount = liveAmt; spec.curve = liveCurve; spec.mix = liveMix;
+        }
+        else if (isPlaying && active)
             for (int k = 0; k < (int) zonesRT.size(); ++k)
-                if (beat >= zonesRT[(size_t) k].start && beat < zonesRT[(size_t) k].end) { z = k; break; }
+                if (beat >= zonesRT[(size_t) k].start && beat < zonesRT[(size_t) k].end) { z = k; spec = zonesRT[(size_t) k]; break; }
         if (isPlaying && beat >= 0 && beat * 4.0 < thumbLen)
         {
             auto& t = thumb[(size_t) (beat * 4.0)];
@@ -154,15 +211,16 @@ void TwistProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
         }
         if (z >= 0 && z != curZone)
         {
-            curZone = z; zoneStartWrite = wAbs; readPos = wAbs; xfade = 0.0f; lastStep = -1; gateG = 1.0f; grainPh = 0; ghostVerb.reset();
-            if (zonesRT[(size_t) z].fx == TapeStart || zonesRT[(size_t) z].fx == Rewind) readPos = wAbs - 1.0;
+            curZone = z; curSpec = spec; zoneStartWrite = wAbs; readPos = wAbs; xfade = 0.0f; lastStep = -1; gateG = 1.0f; grainPh = 0; ghostVerb.reset();
+            if (spec.fx == TapeStart || spec.fx == Rewind) readPos = wAbs - 1.0;
         }
         const bool inZone = z >= 0;
         xfade = juce::jlimit (0.0f, 1.0f, xfade + (inZone ? fadeStep : -fadeStep));
         float out[2] = { in[0], in[1] };
-        if (curZone >= 0 && curZone < (int) zonesRT.size() && xfade > 0.0f)
+        if (curZone >= 0 && xfade > 0.0f)
         {
-            const auto& zo = zonesRT[(size_t) curZone];
+            if (z == curZone) curSpec.amount = spec.amount, curSpec.curve = spec.curve, curSpec.mix = spec.mix;   // live knobs move while held
+            const auto& zo = curSpec;
             const double len = juce::jmax (1.0, (zo.end - zo.start) * spb);
             const double el = wAbs - zoneStartWrite;
             const float u = (float) juce::jlimit (0.0, 1.0, el / len);
@@ -300,13 +358,25 @@ void TwistProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
         }
         else if (xfade <= 0.0f) curZone = inZone ? curZone : -1;
 
+        // DJ filter: left = muffled (low-pass), right = thin (high-pass), centre = untouched
+        djSm += (djTarget - djSm) * 0.0015f;
+        if ((i & 15) == 0)
+        {
+            djLp.setCutoffFrequency (djSm < 0.0f ? 20000.0f * std::pow (0.0075f, -djSm) : 20000.0f);
+            djHp.setCutoffFrequency (djSm > 0.0f ? 20.0f * std::pow (350.0f, djSm) : 20.0f);
+        }
+        if (std::abs (djSm) > 0.003f)
+            for (int c = 0; c < 2; ++c) out[c] = djHp.processSample (c, djLp.processSample (c, out[c]));
+        scopeAcc = juce::jmax (scopeAcc, std::abs (out[0]), std::abs (out[1]));
+        if (++scopeCount >= 512) { const int sp = (scopePos.load() + 1) % scopeLen; scope[(size_t) sp].store (scopeAcc); scopePos.store (sp); scopeAcc = 0.0f; scopeCount = 0; }
         for (int c = 0; c < chans; ++c) buffer.setSample (c, i, out[c]);
         pk = juce::jmax (pk, std::abs (out[0]), std::abs (out[1]));
         ++wcount;
     }
-    activeZone = curZone;
+    activeZone = (curZone >= 0 && curZone < (int) zonesRT.size()) ? curZone : -1;
+    liveFx = (liveArmedFx >= 0 && liveRunning) ? liveArmedFx : -1;
     outputPeakDb = tchk::gainToDb (pk);
-    if (tchk::sanitize (buffer)) { hist.clear(); lp.reset(); hp.reset(); ghostVerb.reset(); curZone = -1; }
+    if (tchk::sanitize (buffer)) { hist.clear(); lp.reset(); hp.reset(); djLp.reset(); djHp.reset(); ghostVerb.reset(); curZone = -1; }
 }
 
 void TwistProcessor::getStateInformation (juce::MemoryBlock& dest)

@@ -5,7 +5,7 @@
 #include "TchiskibidiPresets.h"
 #include "TwistStickers.h"
 
-class TwistEditor : public tchk::ScaledEditor, private juce::Timer, private juce::ScrollBar::Listener
+class TwistEditor : public tchk::ScaledEditor, private juce::Timer, private juce::ScrollBar::Listener, private juce::KeyListener
 {
 public:
     explicit TwistEditor (TwistProcessor&);
@@ -27,8 +27,33 @@ public:
         int dragMode = 0; double dragOff = 0, dragLen = 0;
     };
 
+    // LIVE: the window of the cassette shows what is playing now
+    struct LivePanel : public juce::Component
+    {
+        TwistEditor& ed;
+        explicit LivePanel (TwistEditor& e) : ed (e) { setInterceptsMouseClicks (false, false); }
+        void paint (juce::Graphics&) override;
+    };
+
 private:
     void timerCallback() override;
+    using juce::Component::keyPressed;
+    using juce::Component::keyStateChanged;
+    bool keyPressed (const juce::KeyPress&, juce::Component*) override;
+    bool keyStateChanged (bool isKeyDown, juce::Component*) override;
+    void setLiveMode (bool live);
+    void livePress (int fx, bool down, int source);   // source 0 mouse, 1 keyboard
+    void pushHeld();
+    bool liveMode = true;
+    int liveSel = 10;
+    juce::uint32 mouseHeld = 0, keyHeld = 0, latched = 0, shownMask = 0;
+    std::array<int, twist::NumFx> keyCodes {};
+    LivePanel livePanel { *this };
+    tchk::Chip liveTab { TK_FR ("● LIVE"), juce::Colour (0xffff5f4d) }, tlTab { "TIMELINE", juce::Colour (0xffff5f4d) };
+    tchk::Chip quantNow { "Tout de suite", juce::Colour (0xffffb84d) }, quantBeat { "Sur le temps", juce::Colour (0xffffb84d) };
+    tchk::Chip relStop { TK_FR ("ça s'arrête"), juce::Colour (0xffc6ff3d) }, relKeep { TK_FR ("ça reste"), juce::Colour (0xffc6ff3d) };
+    juce::Slider liveAmount, liveCurve, liveMix, djSlider;
+    std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>> liveAtt;
     void scrollBarMoved (juce::ScrollBar*, double) override;
     void paintContent (juce::Graphics& g);
     void overContent (juce::Graphics& g);
