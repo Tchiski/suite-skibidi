@@ -333,6 +333,7 @@ void AccordsEditor::ListenPanel::paint (juce::Graphics& g)
 
 void AccordsEditor::timerCallback()
 {
+    if (skipFrameWhenQuiet()) return;   // silent: refresh slowly, saves CPU
     audioProcessor.flushDiagnostics();
     if (roll.hasSelection() != lastHadSel) { lastHadSel = roll.hasSelection(); content.repaint(); }
     if (audioProcessor.stateVersion.load() != lastVersion) refreshFromState();

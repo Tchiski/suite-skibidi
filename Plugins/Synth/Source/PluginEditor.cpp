@@ -477,6 +477,7 @@ void SynthEditor::undo()
 
 void SynthEditor::timerCallback()
 {
+    if (skipFrameWhenQuiet()) return;   // silent: refresh slowly, saves CPU
     audioProcessor.flushDiagnostics();
     if (animStart > 0)
     {

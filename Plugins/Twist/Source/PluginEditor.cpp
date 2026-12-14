@@ -524,6 +524,7 @@ void TwistEditor::scrollBarMoved (juce::ScrollBar*, double start) { viewStart = 
 
 void TwistEditor::timerCallback()
 {
+    if (audioProcessor.liveMask.load() == shownMask && skipFrameWhenQuiet()) return;   // silent: refresh slowly, saves CPU
     if (liveMode)
     {
         const auto m = audioProcessor.liveMask.load();

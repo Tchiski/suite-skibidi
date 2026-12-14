@@ -163,6 +163,7 @@ void CleanEditor::paintDynamic (juce::Graphics& g)
 
 void CleanEditor::timerCallback()
 {
+    if (skipFrameWhenQuiet()) return;   // silent: refresh slowly, saves CPU
     if (simpleOn) { bulle->tick(); return; }
     spectrum.update();
     const float prog = audioProcessor.learnProgress.load();

@@ -182,6 +182,7 @@ void TchiskibidiSpaceEditor::paintContent (juce::Graphics& g)
 
 void TchiskibidiSpaceEditor::timerCallback()
 {
+    if (skipFrameWhenQuiet()) return;   // silent: refresh slowly, saves CPU
     const bool sync = value (audioProcessor.apvts, "sync") > 0.5f;
     time.setEnabled (! sync);
     time.setAlpha (sync ? 0.4f : 1.0f);

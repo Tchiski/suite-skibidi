@@ -324,6 +324,7 @@ std::vector<std::tuple<int, int, juce::String>> BasseEditor::chordLabels() const
 
 void BasseEditor::timerCallback()
 {
+    if (skipFrameWhenQuiet()) return;   // silent: refresh slowly, saves CPU
     audioProcessor.flushDiagnostics();
     if (audioProcessor.stateVersion.load() != lastVersion) refreshFromState();
     const int played = audioProcessor.notesPlayed.load();

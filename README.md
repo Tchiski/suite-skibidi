@@ -154,76 +154,33 @@ Licence JUCE : gratuite pour un usage perso et les petits revenus. Si tu veux ve
 **Mode LIVE de Twistybidi** (onglet LIVE en haut) : chaque sticker est un effet que tu joues **en le maintenant** (souris, touche du clavier écrite sur le sticker, ou note MIDI de Do1 à Do3). Il démarre sur la double croche suivante (ou tout de suite), et au lâcher il s'arrête (ou reste, au choix). Le **FILTRE DJ** rend le son sourd vers la gauche, fin vers la droite. Barre espace = filtre au milieu.
 L’installateur enlève tout seul l’ancien « Tchiskibidi Twist ».
 
-## Les plugins STYLE : Botanica, West Coast, R&B, Neo Soul, Trap, Funk, Soul, Expérimental, Grains
+**Moins de CPU (v0.5)** : quand un plugin ne reçoit plus de son, sa fenêtre arrête de s’animer, et les animations tournent par défaut à 15 images/s (réglable dans la roue crantée).
 
-Chaque plugin STYLE est un petit groupe qui joue **dans un style précis**, avec le tempo d'Ableton, et qui **suit tes accords**.
-Tous les sons sont fabriqués par le plugin (aucun sample).
+## TCHISKI BRRR : tous les sons de création dans un seul plugin
 
-| Plugin | Le style | Ses 6 instruments |
-|---|---|---|
-| **Tchiskibidi Botanica** | nature + glitch hop | Batterie bois, Basse wobble, Kalimba, Souffle, Graines, Nature (pluie, oiseaux, ruisseau, nuit) |
-| **Tchiskibidi West Coast** | G-funk | Batterie, Basse moog, Keys (rhodes, clavi…), Cordes, Percus, Lead (sifflement, talkbox…) |
-| **Tchiskibidi RnB** | R&B moderne / 90s | Batterie, Basse, Piano, Nappes, Percus, Voix découpées |
-| **Tchiskibidi Neo Soul** | soul jazzy, à la Dilla | Batterie, Basse ronde, Keys (rhodes, wurli…), Nappes, Percus, Mélodie (vinyle, flûte, vibraphone) |
-| **Tchiskibidi Trap** | trap / drill | Batterie (rolls de charley), 808, Mélodie sombre, Nappes, Percus, FX (montées, reverse, impacts, flûte…) |
-| **Tchiskibidi Funk** | funk 70s | Batterie, Basse slap, Guitare wah / clavi, Cordes, Percus, Cuivres |
-| **Tchiskibidi Soul** | soul Motown / Stax | Batterie, Basse qui marche, Piano / orgue, Cordes, Tambourin, Cuivres & voix |
-| **Tchiskibidi Experimental** | labo | Polyrythmes, Basse FM, Machines, Drones, Objets, Mutations (grains, radio, insectes…) |
-| **Tchiskibidi Grains** | granulaire / glitch | Batterie glitch, Basse, Keys, Nappes, Percus, Grains (le groupe découpé en grains) |
+TCHISKI BRRR remplace les 9 plugins de style (Botanica, West Coast, R&B, Neo Soul, Trap, Funk, Soul, Expérimental, Grains) :
+tous leurs sons sont dans **le bac à sons**, et tu les poses sur **12 cassettes**, façon Incredibox.
 
-### Démarrer
+**Dans Ableton** : mets TCHISKI BRRR sur une piste MIDI. Joue des accords sur cette piste (ou utilise Supernova) :
+toutes les cassettes jouent dans ces accords, au tempo du projet. Sans accords, la box joue en La m7.
+Le bouton **JOUER** permet d'écouter sans lancer Ableton.
 
-1. Crée une **piste MIDI** et mets le plugin dessus (il est rangé avec les instruments).
-2. Donne-lui tes accords, au choix :
-   - dans sa piste, menu **MIDI From** : choisis ta piste d'accords, et mets **Monitor** sur **In** ;
-   - ou ouvre **Tchiskibidi Supernova** : le plugin suit ses accords tout seul.
-   En haut à droite, il affiche l'accord qu'il entend.
-3. Lance la lecture d'Ableton : ça joue. Le bouton **▶ ÉCOUTER** le fait jouer sans lancer Ableton, pour essayer.
+- **Le bac à sons** (en bas) : 7 catégories (Batterie, Basses & subs, Claviers, Nappes, Percus, Mélodies & voix, Ambiances & glitch),
+  et un filtre par style. **Attrape un sticker et lâche-le sur une cassette** (ou clique dessus, puis clique sur une cassette).
+  Lâché sur une cassette pleine, il la remplace.
+- **Une cassette** :
+  - clique sur son **nom** (ou molette) pour choisir parmi **8 variantes** du son ;
+  - **VOLUME**, **DENSITÉ** (plus ou moins de notes), **COULEUR** (plus sombre ↔ plus clair), **ESPACE** (réverbération) ;
+  - **M** coupe, **S** solo, **↻** nouveau rythme, **cadenas** (SURPRENDS-MOI n'y touche pas), **✕** vide la cassette ;
+  - **⠿ stem** : glisse-le dans Ableton pour avoir 8 mesures de cette cassette ;
+  - attrape le **haut** d'une cassette pour la déplacer sur une autre (elles s'échangent).
+- Un clic sur une cassette **vide** ouvre un menu avec tous les sons.
+- **GROOVE** : le swing de toute la box. **VOLUME** : le volume général.
+- **SURPRENDS-MOI** : une box au hasard (au moins une batterie, une basse et des claviers), sauf les cassettes sous cadenas.
+  **◀ ▶** pour revenir en arrière ou en avant.
+- **FAVORIS** : garde la box sous un nom, retrouve-la dans n'importe quel projet.
+- **Jouer en live** : maintiens **A Z E R T** (ou les notes MIDI Do0 à Mi0) : FILL, DROP, BREAK, MONTÉE, STUTTER. Plus le **FILTRE DJ**.
+- **TOUS LES STEMS** : un fichier par cassette ; un clic choisit WAV ou MIDI.
 
-**Passe la souris sur n'importe quel bouton : la barre du bas explique ce qu'il fait.**
-
-### Les réglages
-
-- **Combien de style ?** : *une touche* (juste des détails autour de ta musique), *moitié-moitié* (tout le groupe), *à fond* (plus dense).
-- **Les 3 gros boutons** (leur nom change selon le style) :
-  - le 1er règle le **groove** (le balancement ; en Trap : la quantité de rolls de charley) ;
-  - le 2e règle l'**ambiance** (son plus chaud ou sombre, plus d'espace) ;
-  - le 3e est l'**effet signature** du style : GLITCH (Botanica), FUNK = wah (West Coast), VELOURS = chorus soyeux (R&B),
-    RETARD = jeu en retard façon Dilla + bande qui ondule (Neo Soul), SATURE = 808 saturée + nappes qui respirent (Trap),
-    WAH (Funk), BANDE = vieille bande qui sature et ondule (Soul), MUTATION = notes tordues + grains (Expérimental),
-    GRAINS = quantité de grains (Grains).
-  - En Expérimental, le 1er bouton s'appelle **CHAOS** (rythmes qui se décalent) ; en Grains, **STUTTER** (bégaiements).
-- **Chaque instrument a sa carte** : le rond pour l'allumer/éteindre, les flèches ‹ › pour choisir parmi **8 sons**,
-  la **barre de 16 pas** (ce qu'il joue dans la mesure), **VOLUME** et **DENSITÉ** (plus ou moins de notes).
-
-### Les variations
-
-- **NOUVELLE VARIATION** : change les rythmes et les mélodies de tous les instruments (les sons ne changent pas).
-- **◀ ▶** à côté : reviens à la variation précédente ou repars vers la suivante. Le compteur montre où tu es (ex. 3 / 7).
-- **↻** sur une carte : nouvelle variation pour **cet instrument seulement**.
-- **Cadenas** sur une carte : **garde** cet instrument. « Nouvelle variation » ne le changera plus.
-- **SURPRENDS-MOI** : tire au sort de **nouveaux sons ET de nouveaux rythmes** pour tous les instruments, sauf ceux qui ont le cadenas. Pas content ? **◀** pour revenir.
-- Tout l'historique est sauvegardé avec ton projet Ableton.
-
-### Favoris
-
-- **♥ GARDER** : sauvegarde la version actuelle (sons, rythmes, réglages) sous un nom.
-- **FAVORIS ▾** (en haut à droite) : recharge un favori, ou supprime-le. Les favoris marchent dans **tous tes projets** (rangés dans *Musique / Tchiskibidi / Favoris*).
-
-### Jouer en live
-
-- **5 pads** à maintenir (souris, touches **A Z E R T**, ou notes MIDI **Do0 à Mi0**) :
-  **FILL** (roulement de batterie), **DROP** (il reste le kick et la basse), **BREAK** (il reste l'ambiance),
-  **MONTÉE** (la tension monte ; au lâcher, ça retombe sur la mesure suivante), **STUTTER** (le son bégaie).
-- **FILTRE DJ** : vers la gauche le son devient sourd, vers la droite il devient fin. Double-clic = retour au milieu.
-- Pour que le clavier marche, clique d'abord une fois dans la fenêtre du plugin.
-- **Grains** a un 5e gros bouton, **INTERF.** : des interférences rythmées et accordées (petits bips, souffles, coupures, bégaiements 8 bits) entre le kick et la caisse claire.
-
-### Exporter en stems (glisser-déposer)
-
-- Un simple **clic** sur un bouton **⠿** choisit **WAV** (le son) ou **MIDI** (les notes, pour les jouer avec tes propres sons).
-- Attrape le bouton **⠿** d'une carte et lâche-le sur une piste d'Ableton : tu obtiens cet instrument seul, 8 mesures au tempo du projet.
-- **TOUS LES STEMS** : un fichier par instrument allumé. Maintiens **Cmd** en lâchant pour avoir une piste par fichier.
-- Les fichiers sont rangés dans *Musique / Tchiskibidi / Stems*.
-
-Double-clic sur un bouton = valeur par défaut. La fenêtre s'agrandit par le coin.
+**Économe** : une cassette vide ou coupée ne coûte rien, et quand rien ne joue la box se met en veille.
+L'installateur enlève tout seul les 9 anciens plugins de style.

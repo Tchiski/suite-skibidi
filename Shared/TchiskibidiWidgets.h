@@ -460,6 +460,22 @@ protected:
     std::vector<SettingsExtra> settingsExtras;      // plugin-specific settings shown under the wheel
     std::function<void()> extraReset;               // called after "reset the plugin"
     std::function<float()> levelDb;                 // output level, makes the sky react to the music
+
+    // CPU saver: when the plugin has been silent for a moment, the window stops animating
+    bool isQuiet()
+    {
+        if (! levelDb) return false;
+        const double now = juce::Time::getMillisecondCounterHiRes() * 0.001;
+        if (levelDb() > -60.0f) lastLoud = now;
+        return now - lastLoud > 1.5;
+    }
+    // call first in a timerCallback: while silent, only one frame in 8 is drawn
+    bool skipFrameWhenQuiet()
+    {
+        if (! isQuiet()) { quietTick = 0; return false; }
+        return (++quietTick % 8) != 0;
+    }
+    double lastLoud = 0.0; int quietTick = 0;
     juce::OwnedArray<InfoIcon> infoIcons;
     // the outline of the plugin, in design coordinates (set by the plugin before finishSetup):
     // the sky and the drawings stay inside it. Computed once.
@@ -593,6 +609,7 @@ private:
         const double now = juce::Time::getMillisecondCounterHiRes() * 0.001;
         const double dt = juce::jlimit (0.0, 0.1, now - lastTick);
         lastTick = now;
+        if (isQuiet()) return;   // no sound: the sky stays still and costs nothing
         t += dt;
 
         float pulse = 0.0f;

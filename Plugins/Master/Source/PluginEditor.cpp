@@ -321,6 +321,7 @@ void MasterEditor::paintDynamic (juce::Graphics& g)
 //==============================================================================
 void MasterEditor::timerCallback()
 {
+    if (skipFrameWhenQuiet()) return;   // silent: refresh slowly, saves CPU
     if (simpleOn) { zenith->tick(); return; }
     for (auto* m : { &inputMeter, &grLow, &grMid, &grHigh, &clipMeter, &limMeter })
         m->update();

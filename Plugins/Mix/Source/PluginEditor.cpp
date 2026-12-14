@@ -175,6 +175,7 @@ void MixEditor::paintContent (juce::Graphics& g)
 
 void MixEditor::timerCallback()
 {
+    if (skipFrameWhenQuiet()) return;   // silent: refresh slowly, saves CPU
     if (simpleOn) { prisme->tick(); return; }
     for (auto* m : { &grMeter, &clipMeter, &inMeter, &outMeter })
         m->update();

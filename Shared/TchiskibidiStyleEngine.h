@@ -30,6 +30,8 @@ struct Settings
     int perf = 0;             // live pads held: 1 FILL, 2 DROP, 4 BREAK, 8 MONTEE (build-up), 16 STUTTER
     float djf = 0.0f;         // DJ filter: -1 muffled .. 0 untouched .. +1 thin
     float interf = 0.0f;      // Grains: rhythmic, tuned interferences
+    bool sharedSpace = false; // the reverb send is returned in spaceOutL/R instead of being processed here
+    float swingOverride = -1.0f; // TCHISKI BRRR: one groove for every cassette (0..1), -1 = the style's own
 };
 enum PerfPad { PadFill = 1, PadDrop = 2, PadBreak = 4, PadBuild = 8, PadStutter = 16 };
 
@@ -55,7 +57,7 @@ public:
     {
         sr = (float) sampleRate; isr = 1.0f / sr;
         block = juce::jmax (16, maxBlock);
-        for (auto* b : { &dryL, &dryR, &sendL, &sendR }) b->assign ((size_t) block, 0.0f);
+        for (auto* b : { &dryL, &dryR, &sendL, &sendR, &spaceOutL, &spaceOutR }) b->assign ((size_t) block, 0.0f);
         stLen = (int) (sr * 4.0f);
         stL.assign ((size_t) stLen, 0.0f); stR.assign ((size_t) stLen, 0.0f);
         chLen = 4096; chL.assign ((size_t) chLen, 0.0f); chR.assign ((size_t) chLen, 0.0f);
@@ -99,6 +101,7 @@ public:
         const auto& s = settings;
         const float amb = s.macro[1], sig = s.macro[2];
         swing = id == StyleId::Trap ? 0.0f : (id == StyleId::Experimental || id == StyleId::Grains) ? def->swingMax * 0.5f : s.macro[0] * def->swingMax;
+        if (s.swingOverride >= 0.0f) swing = 0.3f * s.swingOverride;
         const float padTarget = (playing && s.on[3]) ? (s.dose == 0 ? 0.55f : 1.0f) : 0.0f;
         const bool ambient5 = playing && s.on[5] && (id == StyleId::Botanica || id == StyleId::NeoSoul);
         const float ambLvl = 0.5f + 1.0f * amb;
@@ -111,7 +114,7 @@ public:
         if (s.notesOnly) granActive = false;
         // an instrument that nobody hears (stem export) is not computed, unless the grains need it
         bool need[kLayers];
-        for (int l = 0; l < kLayers; ++l) need[l] = ! s.notesOnly && (s.audible[(size_t) l] || (granActive && l < 5));
+        for (int l = 0; l < kLayers; ++l) need[l] = ! s.notesOnly && (s.on[(size_t) l] || gainSm[(size_t) l] > 1.0e-4f) && (s.audible[(size_t) l] || (granActive && l < 5));   // an instrument that is off costs nothing
         const bool needKick = need[0] || (! s.notesOnly && id == StyleId::Trap && (need[2] || need[3]));
 
         for (int i = 0; i < n; ++i)
@@ -172,7 +175,7 @@ public:
                 const float wahA = (id == StyleId::WestCoast || id == StyleId::Funk) ? sig : 0.0f;
                 const float x = lead.tick (sr, isr, wahA) * 0.3f;
                 L[5] += x * 0.55f; R[5] += x * 0.45f;
-                for (auto& kv : fxKeys) { const float y = kv.tick (isr) * 0.22f * (1.0f + 0.25f * std::sin (kTwoPi * 5.0f * (float) nowQ)); L[5] += y * (1.0f - kv.pan); R[5] += y * kv.pan; }
+                for (auto& kv : fxKeys) { const float y = kv.tick (isr) * 0.22f * (1.0f + 0.25f * sine (5.0f * (float) nowQ)); L[5] += y * (1.0f - kv.pan); R[5] += y * kv.pan; }
                 const float sw = sweep.tick (sr, isr) * 0.35f + sweep2.tick (sr, isr) * 0.3f;
                 L[5] += sw; R[5] += sw;
                 if (ambient5) ambience (L[5], R[5], ambLvl);
@@ -239,7 +242,7 @@ public:
                 if (inT < inDur)
                 {
                     const float x = inT / inDur;
-                    const float chop = std::sin (kPi * std::fmod (x * 3.0f, 1.0f));
+                    const float chop = sine (0.5f * std::fmod (x * 3.0f, 1.0f));
                     in = interfBp.tick (noise.next()).bp * chop * 0.5f;
                     inT += isr;
                 }
@@ -252,7 +255,11 @@ public:
             dryL[(size_t) i] = dl; dryR[(size_t) i] = dr; sendL[(size_t) i] = sl; sendR[(size_t) i] = srr;
         }
 
-        reverb.processStereo (sendL.data(), sendR.data(), n);
+        if (s.sharedSpace)   // TCHISKI BRRR: one reverb for all the cassettes, the send goes out instead
+        {
+            for (int i = 0; i < n; ++i) { spaceOutL[(size_t) i] = sendL[(size_t) i]; spaceOutR[(size_t) i] = sendR[(size_t) i]; sendL[(size_t) i] = sendR[(size_t) i] = 0.0f; }
+        }
+        else reverb.processStereo (sendL.data(), sendR.data(), n);
 
         const float cut = 18000.0f - 10500.0f * amb;
         const float a = 1.0f - std::exp (-kTwoPi * cut * isr);
@@ -399,6 +406,9 @@ private:
         }
     }
     std::vector<float> dryL, dryR, sendL, sendR;
+public:
+    std::vector<float> spaceOutL, spaceOutR;
+private:
     std::array<float, kLayers> gainSm {};
     float toneL = 0, toneR = 0, volSm = 0.8f;
     std::vector<float> stL, stR;

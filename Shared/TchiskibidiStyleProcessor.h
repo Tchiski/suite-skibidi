@@ -96,7 +96,7 @@ public:
 
     const juce::String getName() const override { return "Tchiskibidi " + u8 (def.title); }
     bool hasEditor() const override { return true; }
-    juce::AudioProcessorEditor* createEditor() override;   // defined in TchiskibidiStyleEditor.h
+    juce::AudioProcessorEditor* createEditor() override { return nullptr; }   // the styles now live inside TCHISKI BRRR
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }

@@ -188,6 +188,7 @@ void VocalEditor::paintContent (juce::Graphics& g)
 
 void VocalEditor::timerCallback()
 {
+    if (skipFrameWhenQuiet()) return;   // silent: refresh slowly, saves CPU
     if (simpleOn) { aurora->tick(); return; }
     for (auto* m : { &levelMeter, &deessMeter, &compMeter, &inMeter, &outMeter })
         m->update();

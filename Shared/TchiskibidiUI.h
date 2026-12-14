@@ -73,7 +73,7 @@ public:
     }
 
     bool animations() const  { return props->getBoolValue ("animations", true); }
-    int fps() const          { return juce::jlimit (8, 60, props->getIntValue ("fps", 24)); }
+    int fps() const          { return juce::jlimit (8, 60, props->getIntValue ("fps2", 15)); }
     bool reactive() const    { return props->getBoolValue ("reactive", true); }
     bool infoBubbles() const { return props->getBoolValue ("info", true); }
     bool freeShape() const   { return props->getBoolValue ("freeshape", true); }
@@ -495,10 +495,10 @@ public:
         addToggle (reactToggle, settings->reactive(), [this] (bool v) { settings->set ("reactive", v); });
         addToggle (infoToggle, settings->infoBubbles(), [this] (bool v) { settings->set ("info", v); });
 
-        fpsBox.addItemList (juce::StringArray { TK_FR ("Éco (12 i/s)"), juce::String ("Normale (24 i/s)"), juce::String ("Fluide (40 i/s)") }, 1);
+        fpsBox.addItemList (juce::StringArray { TK_FR ("Éco (15 i/s)"), juce::String ("Normale (24 i/s)"), juce::String ("Fluide (40 i/s)") }, 1);
         const int fps = settings->fps();
-        fpsBox.setSelectedId (fps <= 14 ? 1 : (fps <= 30 ? 2 : 3), juce::dontSendNotification);
-        fpsBox.onChange = [this] { const int v[] = { 12, 24, 40 }; settings->set ("fps", v[juce::jlimit (0, 2, fpsBox.getSelectedId() - 1)]); };
+        fpsBox.setSelectedId (fps <= 16 ? 1 : (fps <= 30 ? 2 : 3), juce::dontSendNotification);
+        fpsBox.onChange = [this] { const int v[] = { 15, 24, 40 }; settings->set ("fps2", v[juce::jlimit (0, 2, fpsBox.getSelectedId() - 1)]); };
         addAndMakeVisible (fpsBox);
 
         const float scales[] = { 0.6f, 0.75f, 0.85f, 1.0f, 1.25f, 1.5f };

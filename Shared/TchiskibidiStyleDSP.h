@@ -26,9 +26,18 @@ inline float rnd (long a, int b)
     return (float) (hash32 ((uint32_t) a * 2654435761u + (uint32_t) b * 40503u + 12345u) & 0xffffffu) / 16777216.0f;
 }
 inline float mtof (float m) { return 440.0f * std::exp2 ((m - 69.0f) / 12.0f); }
-inline float wrap01 (float p) { return p >= 1.0f ? p - std::floor (p) : p; }
+inline float fastFloor (float x) { const float f = (float) (int) x; return f > x ? f - 1.0f : f; }
+inline float wrap01 (float p) { return p >= 1.0f ? p - fastFloor (p) : p; }
 inline float decayCoef (float perSecond, float sr) { return perSecond <= 0.0f ? 1.0f : std::exp (-perSecond / sr); }
-inline float sine (float ph) { return std::sin (kTwoPi * ph); }
+// fast sin (2 pi ph) for any ph (polynomial, error < 2e-5): about 5x cheaper than std::sin
+inline float sine (float ph)
+{
+    ph -= fastFloor (ph);
+    float x = ph - 0.5f;
+    if (x > 0.25f) x = 0.5f - x; else if (x < -0.25f) x = -0.5f - x;
+    const float y = kTwoPi * x, y2 = y * y;
+    return -y * (1.0f + y2 * (-1.0f / 6.0f + y2 * (1.0f / 120.0f + y2 * (-1.0f / 5040.0f + y2 * (1.0f / 362880.0f)))));
+}
 
 struct Noise
 {
@@ -291,7 +300,7 @@ struct BassV
                 ph2 = wrap01 (ph2 + fr * 1.5f * isr);
                 lfo = wrap01 (lfo + 0.3f * isr);
                 const float idx = 1.2f + p.envAmt * (0.5f + 0.5f * sine (lfo));
-                y = std::sin (kTwoPi * ph + idx * sine (ph2));
+                y = sine (ph + idx * sine (ph2) * (1.0f / kTwoPi));
                 return std::tanh (1.2f * y * (1.0f + drive)) * env * dec * 0.7f;
             }
             case 4: // reese
@@ -370,7 +379,7 @@ struct KeyV
                 pm = wrap01 (pm + f * isr);
                 const float idx = (p.model == 8 ? 2.2f : 1.4f) * (0.3f + 0.7f * p.bright) * e2;
                 ph = wrap01 (ph + f * isr);
-                s = std::sin (kTwoPi * ph + idx * sine (pm)) + (p.model == 1 ? 0.12f * sine (wrap01 (ph * 14.0f)) * e3 * 3.0f : 0.0f);
+                s = sine (ph + idx * sine (pm) * (1.0f / kTwoPi)) + (p.model == 1 ? 0.12f * sine (wrap01 (ph * 14.0f)) * e3 * 3.0f : 0.0f);
                 break;
             }
             case 2: // Karplus-Strong pluck
@@ -386,12 +395,12 @@ struct KeyV
             case 3: // bell
                 pm = wrap01 (pm + f * 3.5f * isr);
                 ph = wrap01 (ph + f * isr);
-                s = std::sin (kTwoPi * ph + 2.5f * e2 * sine (pm));
+                s = sine (ph + 2.5f * e2 * sine (pm) * (1.0f / kTwoPi));
                 break;
             case 4: // organ
                 ph = wrap01 (ph + f * isr);
                 s = sine (ph) + 0.5f * sine (wrap01 (ph * 2.0f)) + 0.3f * sine (wrap01 (ph * 3.0f)) * p.bright + 0.15f * sine (wrap01 (ph * 4.0f));
-                s *= 0.55f * (0.85f + 0.15f * std::sin (kTwoPi * 6.0f * t)) * juce::jmin (1.0f, t * 200.0f);
+                s *= 0.55f * (0.85f + 0.15f * sine (6.0f * t)) * juce::jmin (1.0f, t * 200.0f);
                 e1 = juce::jmax (e1, 0.9f);   // sustains while held
                 break;
             case 5: // piano-ish
@@ -434,7 +443,7 @@ struct KeyV
             case 13: // vibraphone
                 pm = wrap01 (pm + f * 4.0f * isr);
                 ph = wrap01 (ph + f * isr);
-                s = std::sin (kTwoPi * ph + 0.5f * e2 * sine (pm)) * (0.8f + 0.2f * std::sin (kTwoPi * 5.5f * t));
+                s = sine (ph + 0.5f * e2 * sine (pm) * (1.0f / kTwoPi)) * (0.8f + 0.2f * sine (5.5f * t));
                 break;
             case 7: // marimba
                 ph = wrap01 (ph + f * isr); ph2 = wrap01 (ph2 + f * 4.0f * isr);
@@ -583,14 +592,14 @@ struct LeadV
         if (gate == 0 && env < 1.0e-4f) return 0.0f;
         env += (gate - env) * (gate > env ? ca : cr);
         f += (tf - f) * glideC;
-        const float vib = 1.0f + (t > 0.25f ? 0.006f * std::sin (kTwoPi * 5.5f * t) : 0.0f);
+        const float vib = 1.0f + (t > 0.25f ? 0.006f * sine (5.5f * t) : 0.0f);
         ph = wrap01 (ph + f * vib * isr);
         t += isr;
         float s = 0.0f;
         switch (model)
         {
             case 0: s = sine (ph) * 0.8f + 0.05f * n.next() * env; break;                                      // whistle
-            case 1: { const float saw = 2.0f * ph - 1.0f; const float vv = 0.5f + 1.8f * (0.5f + 0.5f * std::sin (kTwoPi * 2.0f * t)) * (0.4f + wahAmt);
+            case 1: { const float saw = 2.0f * ph - 1.0f; const float vv = 0.5f + 1.8f * (0.5f + 0.5f * sine (2.0f * t)) * (0.4f + wahAmt);
                       s = fo.tick (saw, vv, sr) * 1.2f; break; }                                                // talkbox
             case 2: { const float sq = ph < 0.5f ? 1.0f : -1.0f;
                       if (--filterCount <= 0) { filterCount = 16; lp.set (2500.0f + 2000.0f * wahAmt, 1.0f, sr); }
@@ -624,7 +633,7 @@ struct Bird
         {
             const float x = t / dur;
             ph = wrap01 (ph + (f0 + (f1 - f0) * x) * isr);
-            s = sine (ph) * std::sin (kPi * x) * (0.6f + 0.4f * std::sin (kTwoPi * 32.0f * t)) * v;
+            s = sine (ph) * sine (0.5f * x) * (0.6f + 0.4f * sine (32.0f * t)) * v;
         }
         t += isr;
         if (t >= dur + gap) { t = 0; --chirps; }
@@ -652,9 +661,9 @@ struct SweepV
             case 0: if (--filterCount <= 0) { filterCount = 32; bp.set (300.0f + 7000.0f * x * x, 3.0f, sr); } s = bp.tick (n.next()).bp * x * x * 2.0f; break;
             case 1: if (--filterCount <= 0) { filterCount = 32; bp.set (9000.0f, 0.6f, sr); } s = bp.tick (n.next()).bp * std::pow (x, 3.0f) * 2.5f; break;
             case 2: ph = wrap01 (ph + (40.0f + 60.0f * std::exp (-t * 12.0f)) * isr); s = sine (ph) * std::exp (-t * 2.2f) * 1.2f + n.next() * std::exp (-t * 30.0f) * 0.5f; break;
-            case 3: ph = wrap01 (ph + (700.0f + 500.0f * std::sin (kTwoPi * 1.2f * t)) * isr); s = sine (ph) * std::sin (kPi * x) * 0.5f; break;
-            case 4: ph = wrap01 (ph + 4600.0f * isr); s = sine (ph) * (std::sin (kTwoPi * 30.0f * t) > 0.3f ? 1.0f : 0.0f) * std::sin (kPi * x) * 0.35f; break;
-            case 5: ph = wrap01 (ph + (140.0f + 60.0f * std::sin (kTwoPi * 18.0f * t)) * isr); s = (ph < 0.3f ? 1.0f : -0.4f) * std::sin (kPi * x) * 0.3f; break;
+            case 3: ph = wrap01 (ph + (700.0f + 500.0f * sine (1.2f * t)) * isr); s = sine (ph) * sine (0.5f * x) * 0.5f; break;
+            case 4: ph = wrap01 (ph + 4600.0f * isr); s = sine (ph) * (sine (30.0f * t) > 0.3f ? 1.0f : 0.0f) * sine (0.5f * x) * 0.35f; break;
+            case 5: ph = wrap01 (ph + (140.0f + 60.0f * sine (18.0f * t)) * isr); s = (ph < 0.3f ? 1.0f : -0.4f) * sine (0.5f * x) * 0.3f; break;
             default: break;
         }
         t += isr;
