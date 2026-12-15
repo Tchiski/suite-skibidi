@@ -184,3 +184,22 @@ Le bouton **JOUER** permet d'écouter sans lancer Ableton.
 
 **Économe** : une cassette vide ou coupée ne coûte rien, et quand rien ne joue la box se met en veille.
 L'installateur enlève tout seul les 9 anciens plugins de style.
+
+## TCHISKI SPLIT : séparer une boucle en instruments
+
+Mets TCHISKI SPLIT sur n'importe quelle piste (c'est un effet : le son de la piste passe sans changement).
+
+1. **Glisse une boucle ou un sample** dans la fenêtre (depuis Ableton, le Finder ou ton navigateur), ou clique **CHOISIR UN FICHIER**.
+   Le plugin trouve le tempo, le nombre de mesures et la tonalité.
+2. **Que veux-tu séparer ?**
+   - **Les instruments empilés** : chaque instrument ressort en boucle séparée, exactement de la même longueur.
+     **4 instruments** (batterie, basse, voix, le reste) ou **6** (en plus la guitare et le piano, un peu moins précis).
+   - **Les boucles à la suite** : ton sample contient plusieurs boucles l'une après l'autre, chacune ressort dans son fichier.
+     **AUTO** coupe là où le son change, ou bien une boucle toutes les 1, 2, 4 ou 8 mesures.
+3. **✂ DÉCOUPER**. Pour une boucle de quelques secondes, compte environ une demi-minute (tout se calcule sur ton ordinateur, sans internet).
+   Tu peux continuer à travailler pendant ce temps, ou **ANNULER**.
+4. Sur chaque résultat : **S** (solo), **M** (couper), **✨ nettoyer** (enlève les petits restes des autres instruments),
+   **⠿ glisser** pour l'emmener dans Ableton. **▶ ÉCOUTER** joue le résultat en boucle ; **TOUTES LES PISTES** les glisse d'un coup.
+
+Les fichiers sont rangés dans *Musique / Tchiskibidi / Stems*. La séparation utilise Demucs (modèle libre, MIT),
+installé avec la suite. Batterie, basse et voix ressortent bien ; une nappe et un lead mélangés restent ensemble dans « le reste ».

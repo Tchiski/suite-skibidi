@@ -197,7 +197,7 @@ public:
         changeBtn.setBounds (106, 188, 76, 22);
         view.addAndMakeVisible (changeBtn);
 
-        static const char* modeNames[] = { u8"LES INSTRUMENTS EMPILÉS", u8"LES BOUCLES À LA SUITE" };
+        static const char* modeNames[] = { "LES INSTRUMENTS EMPILÉS", "LES BOUCLES À LA SUITE" };
         for (int k = 0; k < 2; ++k)
         {
             auto& b = modeBtns[(size_t) k];
@@ -400,9 +400,9 @@ private:
         g.setColour (muted); g.setFont (font (11.5f));
         g.drawText (u8 ("dépose une boucle (ou un sample), récupère chaque instrument en boucle séparée, à la même longueur · tout se passe sur ton Mac"), juce::Rectangle<int> (24, 64, 1050, 16), juce::Justification::centredLeft, false);
         auto section = [&] (int y, const char* t) { g.setColour (muted); g.setFont (font (10.0f)); g.drawText (u8 (t), juce::Rectangle<int> (30, y, 400, 14), juce::Justification::centredLeft, false); };
-        section (96, u8"1 · LA BOUCLE");
-        section (240, u8"2 · COMMENT DÉCOUPER");
-        section (350, u8"3 · LE RÉSULTAT");
+        section (96, "1 · LA BOUCLE");
+        section (240, "2 · COMMENT DÉCOUPER");
+        section (350, "3 · LE RÉSULTAT");
         g.setColour (ink); g.fillRoundedRectangle (14, 258, 1072, 78, 18);
         g.setColour (juce::Colours::white.withAlpha (0.1f)); g.drawRoundedRectangle (14, 258, 1072, 78, 18, 1.0f);
         g.setColour (muted); g.setFont (font (10.0f));
