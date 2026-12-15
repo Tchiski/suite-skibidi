@@ -205,6 +205,24 @@ inline Analysis analyze (const Stereo& a, bool isLoop)
     return an;
 }
 
+// the tempo was corrected by hand (or taken from the session): find the beat again with this tempo
+inline void setTempo (Analysis& an, double bpm, int length, bool isLoop)
+{
+    an.bpm = std::clamp (bpm, 40.0, 250.0);
+    an.bars = (double) length / kRate * an.bpm / 60.0 / 4.0;
+    if (isLoop || an.onset.empty()) { an.firstBeat = 0; return; }
+    const int nf = (int) an.onset.size();
+    const double lag = 6000.0 / an.bpm;
+    double bestPh = 0.0, bestSum = -1.0;
+    for (double ph = 0.0; ph < lag; ph += 1.0)
+    {
+        double s = 0.0;
+        for (double t = ph; t < nf; t += lag) s += an.onset[(size_t) std::min (nf - 1, (int) std::round (t))];
+        if (s > bestSum) { bestSum = s; bestPh = ph; }
+    }
+    an.firstBeat = (int) std::round (bestPh * 441.0);
+}
+
 //==============================================================================
 // A sample made of several loops one after another: where does each loop start and end?
 struct Piece { int start = 0, end = 0, bars = 0; };

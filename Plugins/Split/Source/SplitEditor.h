@@ -194,8 +194,57 @@ public:
         view.addAndMakeVisible (chooseBtn);
         changeBtn.painter = [] (juce::Graphics& g, juce::Rectangle<float> r, bool, bool over, bool) { chip (g, r, u8 ("✕ changer"), false, over, coral, 10.0f); };
         changeBtn.onClick = [this] { proc.unload(); refreshLanes(); };
-        changeBtn.setBounds (106, 188, 76, 22);
+        changeBtn.setBounds (340, 126, 76, 22);
         view.addAndMakeVisible (changeBtn);
+
+        // tempo and key: found by listening, but you can correct them
+        bpmBox.setEditable (true, true, false);
+        bpmBox.setJustificationType (juce::Justification::centred);
+        bpmBox.setFont (font (14.0f));
+        bpmBox.setColour (juce::Label::textColourId, text);
+        bpmBox.setColour (juce::Label::backgroundColourId, plum);
+        bpmBox.setColour (juce::Label::outlineColourId, cyan.withAlpha (0.6f));
+        bpmBox.setColour (juce::Label::textWhenEditingColourId, text);
+        bpmBox.setColour (juce::TextEditor::backgroundColourId, ink);
+        bpmBox.setColour (juce::TextEditor::textColourId, text);
+        bpmBox.setColour (juce::TextEditor::highlightColourId, cyan.withAlpha (0.4f));
+        bpmBox.setTooltip (u8 ("TEMPO : clique et tape le bon tempo si celui trouvé n'est pas le bon."));
+        bpmBox.onTextChange = [this]
+        {
+            const double v = bpmBox.getText().retainCharacters ("0123456789.,").replaceCharacter (',', '.').getDoubleValue();
+            if (v >= 40.0 && v <= 250.0) proc.setBpm (v); else refreshInfo();
+        };
+        bpmBox.setBounds (90, 172, 64, 24);
+        view.addAndMakeVisible (bpmBox);
+        const char* bt[] = { u8"÷2", u8"×2", "= PROD" };
+        for (int k = 0; k < 3; ++k)
+        {
+            auto& b = tempoBtns[(size_t) k];
+            const juce::String t = u8 (bt[k]);
+            b.painter = [this, k, t] (juce::Graphics& g, juce::Rectangle<float> r, bool, bool over, bool)
+            {
+                const auto label = k == 2 && proc.sessionBpm() > 30.0 ? t + " " + num (proc.sessionBpm()) : t;
+                chip (g, r, label, k == 2 && proc.tempoSource() == 2, over, cyan, 10.5f);
+            };
+            b.onClick = [this, k]
+            {
+                if (k == 2) { if (proc.sessionBpm() > 30.0) proc.setBpm (proc.sessionBpm(), 2); }
+                else proc.setBpm (proc.bpm() * (k == 0 ? 0.5 : 2.0));
+            };
+            b.setTooltip (k == 0 ? u8 ("÷2 : moitié moins vite (si le tempo trouvé est le double du vrai).")
+                        : k == 1 ? u8 ("×2 : deux fois plus vite (si le tempo trouvé est la moitié du vrai).")
+                                 : u8 ("= PROD : prend le tempo de ton projet Ableton."));
+            b.setBounds (k == 2 ? 226 : 158 + k * 34, 172, k == 2 ? 104 : 30, 24);
+            view.addAndMakeVisible (b);
+        }
+        keyBtn.painter = [this] (juce::Graphics& g, juce::Rectangle<float> r, bool, bool over, bool)
+        {
+            chip (g, r, u8 ("TONALITÉ : ") + SplitProcessor::keyName (proc.keyRoot(), proc.keyMinor()) + u8 (" ▾"), false, over, cyan, 10.5f);
+        };
+        keyBtn.onClick = [this] { showKeys(); };
+        keyBtn.setTooltip (u8 ("TONALITÉ : trouvée à l'écoute. Clique pour la changer si ce n'est pas la bonne (elle est écrite dans le nom des fichiers)."));
+        keyBtn.setBounds (90, 200, 240, 22);
+        view.addAndMakeVisible (keyBtn);
 
         static const char* modeNames[] = { "LES INSTRUMENTS EMPILÉS", "LES BOUCLES À LA SUITE" };
         for (int k = 0; k < 2; ++k)
@@ -320,7 +369,10 @@ private:
     SplitProcessor& proc;
     juce::Component view;
     Layer bg, source, status;
-    ui::PaintButton chooseBtn, changeBtn, cutBtn, play, folderBtn;
+    ui::PaintButton chooseBtn, changeBtn, cutBtn, play, folderBtn, keyBtn;
+    std::array<ui::PaintButton, 3> tempoBtns;
+    juce::Label bpmBox;
+    int shownInfo = -1; bool infoBusy = false;
     std::array<ui::PaintButton, 2> modeBtns;
     std::array<ui::PaintButton, 7> optBtns;
     std::array<std::unique_ptr<LaneComp>, 16> laneComps;
@@ -345,6 +397,36 @@ private:
             if (safe != nullptr && fc.getResult().existsAsFile()) safe->proc.load (fc.getResult());
         });
     }
+    void refreshInfo()
+    {
+        const bool has = proc.state.load() != SplitProcessor::Empty && shownName.isNotEmpty();
+        const bool can = has && ! proc.busy();
+        bpmBox.setVisible (has); keyBtn.setVisible (has);
+        for (auto& b : tempoBtns) { b.setVisible (has); b.setEnabled (can); b.repaint(); }
+        bpmBox.setEditable (can, can, false);
+        const double v = proc.bpm();
+        if (! bpmBox.isBeingEdited()) bpmBox.setText (v > 0.0 ? num (v) : juce::String ("?"), juce::dontSendNotification);
+        bpmBox.setColour (juce::Label::outlineColourId, (proc.tempoSource() == 0 ? ui::cyan : ui::lime).withAlpha (0.7f));
+        keyBtn.repaint();
+        source.repaint();
+    }
+    void showKeys()
+    {
+        juce::PopupMenu m;
+        m.addSectionHeader (u8 ("LA BONNE TONALITÉ"));
+        for (int minor = 0; minor < 2; ++minor)
+        {
+            juce::PopupMenu sub;
+            for (int r = 0; r < 12; ++r) sub.addItem (1 + r + minor * 12, SplitProcessor::keyName (r, minor == 1), true, r == proc.keyRoot() && (minor == 1) == proc.keyMinor());
+            m.addSubMenu (minor ? "Mineur" : "Majeur", sub);
+        }
+        juce::Component::SafePointer<SplitEditor> safe (this);
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&keyBtn), [safe] (int r)
+        {
+            if (safe != nullptr && r > 0) safe->proc.setKey ((r - 1) % 12, r > 12);
+        });
+    }
+
     void refreshOptions()
     {
         const bool loops = proc.param ("mode") > 0.5f;
@@ -446,10 +528,14 @@ private:
         g.setColour (cyan); g.fillRoundedRectangle (16, 24, 46, 46, 12);
         g.setColour (ink); g.setFont (font (22.0f)); g.drawText (u8 ("♪"), juce::Rectangle<int> (16, 24, 46, 46), juce::Justification::centred, false);
         g.setColour (text); g.setFont (font (14.0f));
-        g.drawFittedText (shownName, juce::Rectangle<int> (76, 16, 210, 20), juce::Justification::centredLeft, 1, 0.75f);
+        g.drawFittedText (shownName, juce::Rectangle<int> (76, 10, 246, 20), juce::Justification::centredLeft, 1, 0.75f);
         g.setColour (muted); g.setFont (font (10.5f, false));
-        g.drawFittedText (proc.sourceInfo(), juce::Rectangle<int> (76, 36, 214, 34), juce::Justification::topLeft, 2, 0.8f);
-        const juce::Rectangle<float> wr (300, 18, 756, 74);
+        g.drawFittedText (proc.sourceInfo(), juce::Rectangle<int> (76, 30, 246, 16), juce::Justification::centredLeft, 1, 0.8f);
+        g.setFont (font (9.0f));
+        g.setColour (proc.tempoSource() == 0 ? muted : lime);
+        g.drawText (proc.tempoSource() == 0 ? u8 ("BPM trouvé à l'écoute :") : proc.tempoSource() == 2 ? u8 ("BPM calé sur ta prod :") : u8 ("BPM corrigé :"),
+                    juce::Rectangle<int> (76, 44, 200, 12), juce::Justification::centredLeft, false);
+        const juce::Rectangle<float> wr (430, 18, 626, 74);
         drawWave (g, wr, srcPeaks, text.withAlpha (0.85f));
         if (proc.param ("play") > 0.5f && shownPos >= 0.0)
         {
@@ -493,16 +579,19 @@ private:
             shownState = st; shownBusy = busy; shownMsg = msg; shownName = name; shownProg = prog;
             source.repaint(); status.repaint(); cutBtn.repaint(); play.repaint();
             changeBtn.setVisible (st != SplitProcessor::Empty && ! busy && name.isNotEmpty());
+            refreshInfo();
             chooseBtn.setVisible (st == SplitProcessor::Empty);
             folderBtn.setVisible (proc.outputFolder().isDirectory());
         }
+        const int ig = proc.infoGen.load();
+        if (ig != shownInfo || busy != infoBusy) { shownInfo = ig; infoBusy = busy; refreshInfo(); }
         const int mode = (int) proc.param ("mode");
         if (mode != shownMode) { shownMode = mode; refreshOptions(); for (auto& b : modeBtns) b.repaint(); }
         // the playhead (only while playing)
         if (proc.param ("play") > 0.5f && ! laneViewsCache.empty() && ! proc.resultIsLoops())
         {
             const double pos = std::fmod (proc.playPos.load() / (double) juce::jmax (1, proc.playLen.load()), 1.0);
-            if (std::abs (pos - shownPos) > 0.001) { shownPos = pos; source.repaint (juce::Rectangle<int> (290, 0, 782, 110)); }
+            if (std::abs (pos - shownPos) > 0.001) { shownPos = pos; source.repaint (juce::Rectangle<int> (420, 0, 652, 110)); }
         }
         else if (shownPos >= 0.0) { shownPos = -1.0; source.repaint(); }
     }

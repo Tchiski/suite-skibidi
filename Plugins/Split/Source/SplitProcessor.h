@@ -11,6 +11,8 @@
 namespace split
 {
 inline juce::String u8 (const char* s) { return juce::String::fromUTF8 (s); }
+// 95 -> "95", 95.5 -> "95.5"
+inline juce::String num (double v) { const double r = std::round (v * 10.0) / 10.0; return std::abs (r - std::round (r)) < 0.05 ? juce::String ((int) std::round (r)) : juce::String (r, 1); }
 using tsplit::Stereo;
 using tsplit::kRate;
 
@@ -96,6 +98,9 @@ public:
         juce::ScopedNoDenormals nd;
         midi.clear();
         const int n = buffer.getNumSamples();
+        if (auto* ph = getPlayHead())
+            if (auto pos = ph->getPosition())
+                if (auto b = pos->getBpm()) hostBpm = *b;
         if (param ("play") < 0.5f) return;   // the input passes through untouched
         const juce::SpinLock::ScopedTryLockType tl (laneLock);
         if (! tl.isLocked() || lanes.empty()) return;
@@ -142,7 +147,41 @@ public:
     //==============================================================================
     // the window asks for these (message thread)
     juce::String sourceName() const { const juce::ScopedLock sl (infoLock); return srcName; }
-    juce::String sourceInfo() const { const juce::ScopedLock sl (infoLock); return srcInfo; }
+    juce::String sourceInfo() const
+    {
+        const juce::ScopedLock sl (infoLock);
+        if (source.size() == 0) return {};
+        const double secs = (double) source.size() / kRate;
+        const int m = (int) secs / 60, sec = (int) secs % 60;
+        return juce::String (m) + ":" + juce::String (sec).paddedLeft ('0', 2)
+             + (srcIsLoop ? u8 (" · ") + num (std::abs (analysis.bars - std::round (analysis.bars)) < 0.15 ? std::round (analysis.bars) : analysis.bars) + " mesures" : juce::String());
+    }
+    double bpm() const { const juce::ScopedLock sl (infoLock); return analysis.bpm; }
+    int tempoSource() const { return tempoFrom; }   // 0 found by listening, 1 typed, 2 the session's tempo
+    double sessionBpm() const { return hostBpm.load(); }
+    int keyRoot() const { const juce::ScopedLock sl (infoLock); return analysis.key; }
+    bool keyMinor() const { const juce::ScopedLock sl (infoLock); return analysis.minor; }
+    bool keyWasEdited() const { return keyEdited; }
+    static juce::String keyName (int root, bool minor) { return root < 0 ? juce::String ("?") : u8 (tsplit::noteName (root)) + (minor ? " mineur" : " majeur"); }
+
+    // corrections by hand
+    void setBpm (double v, int from = 1)
+    {
+        if (busy() || source.size() == 0 || v < 40.0 || v > 250.0) return;
+        { const juce::ScopedLock sl (infoLock); tsplit::setTempo (analysis, v, source.size(), srcIsLoop); }
+        tempoFrom = from; savedBpm = v;
+        juce::MessageManager::callAsync ([this, v] { apvts.state.setProperty ("bpm", v, nullptr); });
+        ++infoGen;
+    }
+    void setKey (int root, bool minor)
+    {
+        if (source.size() == 0) return;
+        { const juce::ScopedLock sl (infoLock); analysis.key = root; analysis.minor = minor; }
+        keyEdited = true; savedKey = root + (minor ? 12 : 0);
+        juce::MessageManager::callAsync ([this, k = savedKey] { apvts.state.setProperty ("key", k, nullptr); });
+        ++infoGen;
+    }
+    std::atomic<int> infoGen { 0 };
     juce::String message() const { const juce::ScopedLock sl (infoLock); return msg; }
     std::vector<float> sourcePeaks() const { const juce::ScopedLock sl (infoLock); return srcPeaks; }
     juce::File outputFolder() const { const juce::ScopedLock sl (infoLock); return outFolder; }
@@ -171,8 +210,10 @@ public:
     {
         if (busy()) return;
         setLanes ({}, false);
-        { const juce::ScopedLock sl (infoLock); srcName = {}; srcInfo = {}; srcPeaks.clear(); msg = {}; sourceFile = juce::File(); }
-        source = Stereo();
+        { const juce::ScopedLock sl (infoLock); srcName = {}; srcInfo = {}; srcPeaks.clear(); msg = {}; sourceFile = juce::File(); source = Stereo(); }
+        savedBpm = 0.0; savedKey = -1; lastSourcePath = {};
+        apvts.state.setProperty ("bpm", 0.0, nullptr); apvts.state.setProperty ("key", -1, nullptr);
+        ++infoGen;
         state = Empty;
         apvts.state.setProperty ("source", "", nullptr);
     }
@@ -251,6 +292,9 @@ public:
             {
                 apvts.replaceState (juce::ValueTree::fromXml (*xml));
                 const juce::File src (apvts.state.getProperty ("source").toString());
+                lastSourcePath = src.getFullPathName();
+                savedBpm = (double) apvts.state.getProperty ("bpm", 0.0);
+                savedKey = (int) apvts.state.getProperty ("key", -1);
                 const auto saved = apvts.state.getProperty ("lanes").toString();
                 if (src.existsAsFile() && ! busy())
                     start ([this, src, saved] { readSource (src); restoreLanes (saved); });
@@ -271,6 +315,11 @@ private:
     juce::CriticalSection infoLock, laneMsgLock;
     juce::SpinLock laneLock;
     juce::String srcName, srcInfo, msg;
+    std::atomic<double> hostBpm { 0.0 };
+    std::atomic<int> tempoFrom { 0 };
+    std::atomic<bool> keyEdited { false };
+    bool srcIsLoop = true;
+    double savedBpm = 0.0; int savedKey = -1; juce::String lastSourcePath;
     std::vector<float> srcPeaks;
     juce::File sourceFile, outFolder;
     Stereo source;
@@ -324,26 +373,42 @@ private:
             if (std::abs (ratio - 1.0) < 1.0e-9) std::copy (buf.getReadPointer (ch), buf.getReadPointer (ch) + outN, dst.begin());
             else interp.process (ratio, buf.getReadPointer (ch), dst.data(), outN, n, 0);
         }
-        source = std::move (s);
+        { const juce::ScopedLock sl (infoLock); source = std::move (s); }
         const double secs = (double) source.size() / kRate;
-        analysis = tsplit::analyze (source, secs <= 40.0);
-        const auto keyMajor = juce::String (tsplit::noteName (analysis.key)) + (analysis.minor ? " mineur" : " majeur");
-        const int rel = analysis.minor ? (analysis.key + 3) % 12 : (analysis.key + 9) % 12;
-        const auto keyText = keyMajor + " (ou " + tsplit::noteName (rel) + (analysis.minor ? " majeur)" : " mineur)");
+        srcIsLoop = secs <= 40.0;
+        auto an = tsplit::analyze (source, srcIsLoop);
+        tempoFrom = 0;
+        // if it is the tempo of the session (or its double / half), take exactly the session's tempo
+        const double host = hostBpm.load();
+        if (host > 30.0)
+            for (double mult : { 1.0, 0.5, 2.0 })
+                if (std::abs (an.bpm / (host * mult) - 1.0) < 0.04) { tsplit::setTempo (an, host, source.size(), srcIsLoop); tempoFrom = 2; break; }
         {
             const juce::ScopedLock sl (infoLock);
+            analysis = an;
             sourceFile = f;
             srcName = f.getFileName();
-            const int m = (int) secs / 60, sec = (int) secs % 60;
-            srcInfo = juce::String (m) + ":" + juce::String (sec).paddedLeft ('0', 2) + u8 (" · ") + juce::String (juce::roundToInt (analysis.bpm)) + " BPM"
-                    + (secs <= 40.0 ? u8 (" · ") + juce::String (juce::roundToInt (analysis.bars)) + " mesures" : juce::String())
-                    + u8 (" · ") + keyText;
             srcPeaks = makePeaks (source, 800);
             msg = {};
         }
+        // a value corrected by hand earlier for this same file comes back
+        if (f.getFullPathName() == lastSourcePath)
+        {
+            if (savedBpm > 0.0) { const juce::ScopedLock sl (infoLock); tsplit::setTempo (analysis, savedBpm, source.size(), srcIsLoop); tempoFrom = 1; }
+            if (savedKey >= 0) { const juce::ScopedLock sl (infoLock); analysis.key = savedKey % 12; analysis.minor = savedKey >= 12; keyEdited = true; }
+        }
+        else { savedBpm = 0.0; savedKey = -1; keyEdited = false; }
+        lastSourcePath = f.getFullPathName();
         juce::MessageManager::callAsync ([this, path = f.getFullPathName()] { apvts.state.setProperty ("source", path, nullptr); });
+        ++infoGen;
         setLanes ({}, false);
         state = Ready;
+    }
+
+    juce::String fileTag() const
+    {
+        const juce::ScopedLock sl (infoLock);
+        return " - " + num (analysis.bpm) + " BPM - " + keyName (analysis.key, analysis.minor);
     }
 
     juce::File newOutputFolder()
@@ -432,7 +497,7 @@ private:
             const bool nearlyEmpty = stems[(size_t) s].rms() < 3.0e-4;
             if (nearlyEmpty) l.sub = u8 ("presque vide : cet instrument ne joue pas ici");
             l.audio = l.original = stems[(size_t) s];
-            l.file = l.originalFile = dir.getChildFile (juce::String (idx++).paddedLeft ('0', 2) + " " + u8 (tsplit::stemFile (s)) + ".wav");
+            l.file = l.originalFile = dir.getChildFile (juce::String (idx++).paddedLeft ('0', 2) + " " + u8 (tsplit::stemFile (s)) + fileTag() + ".wav");
             writeWav (l.file, l.audio);
             l.peaks = makePeaks (l.audio);
             v.push_back (std::move (l));
@@ -447,7 +512,8 @@ private:
         state = Working; progress = 0.2f; setMessage (u8 ("recherche des boucles…"));
         const int barsEach[] = { 0, 1, 2, 4, 8 };
         // here the file is a row of loops: find the beat grid again, without assuming it is one loop
-        const auto grid = tsplit::analyze (source, false);
+        auto grid = tsplit::analyze (source, false);
+        tsplit::setTempo (grid, bpm(), source.size(), false);
         const auto pieces = tsplit::findLoops (source, grid, barsEach[juce::jlimit (0, 4, barsChoice)]);
         if (pieces.empty()) { fail (u8 ("Je n'ai pas trouvé de boucle dans ce fichier.")); return; }
         const auto dir = newOutputFolder();
@@ -463,7 +529,7 @@ private:
             l.sub = juce::String (p.bars) + (p.bars > 1 ? " mesures" : " mesure") + u8 (" · ") + clock (p.start) + u8 (" → ") + clock (p.end);
             l.colour = cols[k % 6];
             l.audio = l.original = source.slice (p.start, p.end);
-            l.file = l.originalFile = dir.getChildFile (juce::String (k + 1).paddedLeft ('0', 2) + " boucle " + juce::String (k + 1) + " (" + juce::String (p.bars) + " mesures).wav");
+            l.file = l.originalFile = dir.getChildFile (juce::String (k + 1).paddedLeft ('0', 2) + " boucle " + juce::String (k + 1) + " (" + juce::String (p.bars) + " mesures)" + fileTag() + ".wav");
             writeWav (l.file, l.audio);
             l.peaks = makePeaks (l.audio);
             v.push_back (std::move (l));
