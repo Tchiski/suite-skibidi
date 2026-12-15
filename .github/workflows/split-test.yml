@@ -1,0 +1,46 @@
+name: TCHISKI SPLIT tests
+on:
+  push:
+    branches: [ split-test ]
+  workflow_dispatch:
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            accel: OFF
+          - os: macos-latest
+            accel: OFF
+          - os: macos-latest
+            accel: ON
+          - os: windows-latest
+            accel: OFF
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Eigen
+        shell: bash
+        run: |
+          C=dd8c71e62852b2fe429edb6682ac91fd1c578a26
+          curl -sSL -o eigen.tar.gz "https://gitlab.com/libeigen/eigen/-/archive/$C/eigen-$C.tar.gz"
+          mkdir eigen && tar -xzf eigen.tar.gz -C eigen --strip-components=1
+      - name: Weights
+        shell: bash
+        run: python3 Tools/split/get_models.py models || python Tools/split/get_models.py models
+      - name: Build
+        shell: bash
+        run: |
+          cmake -S Tools/split -B tb -DCMAKE_BUILD_TYPE=Release -DEIGEN_DIR="$PWD/eigen" -DUSE_ACCELERATE=${{ matrix.accel }}
+          cmake --build tb --config Release --parallel 4
+      - name: Analysis test
+        shell: bash
+        run: |
+          B=tb; [ -d tb/Release ] && B=tb/Release
+          $B/analysis_test
+      - name: Separation test
+        shell: bash
+        run: |
+          B=tb; [ -d tb/Release ] && B=tb/Release
+          $B/separation_test models | grep -E "RESULT|FAIL|GOOD"
