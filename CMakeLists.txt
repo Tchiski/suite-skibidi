@@ -39,4 +39,13 @@ add_subdirectory(Plugins/Synth)
 add_subdirectory(Plugins/Basse)
 add_subdirectory(Plugins/Twist)
 add_subdirectory(Plugins/Brrr)
+
+# Eigen (header-only maths library used by TCHISKI SPLIT's separation), downloaded once at configure time
+include(FetchContent)
+FetchContent_Declare(eigen
+    URL https://gitlab.com/libeigen/eigen/-/archive/dd8c71e62852b2fe429edb6682ac91fd1c578a26/eigen-dd8c71e62852b2fe429edb6682ac91fd1c578a26.tar.gz
+    SOURCE_SUBDIR do-not-build)
+FetchContent_MakeAvailable(eigen)
+set(EIGEN_SOURCE_DIR ${eigen_SOURCE_DIR})
+add_subdirectory(Plugins/Split)
 # Next ones: add_subdirectory(Plugins/Distortion), Plugins/Filter, ...

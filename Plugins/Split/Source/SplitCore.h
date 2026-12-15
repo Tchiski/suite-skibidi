@@ -153,7 +153,7 @@ inline Analysis analyze (const Stereo& a, bool isLoop)
             if (bpm < 60.0 || bpm > 200.0) continue;
             const double err = std::abs (std::log2 (bpm / bestBpm));
             const double octaveErr = std::abs (err - std::round (err));
-            if (octaveErr > 0.25) continue;
+            if (octaveErr > 0.07) continue;   // only when the length really is a whole number of bars
             const double score = -octaveErr * 4.0 - std::abs (std::log2 (bpm / 110.0));
             if (score > bestScore) { bestScore = score; pick = bpm; }
         }
@@ -322,7 +322,7 @@ inline std::vector<Stereo> runModel (const demucscpp::demucs_model& model, const
     const int nSrc = model.is_4sources ? 4 : 6;
     const int total = in.size();
     const int overlap = (int) (0.75 * kRate);
-    threads = std::max (1, std::min (threads, total / (12 * kRate)));   // a thread only pays off on long pieces
+    threads = std::max (1, std::min (threads, total / (7 * kRate)));    // a thread only pays off when it has a good piece to chew on
     const int segLen = (total + threads - 1) / threads;
     std::vector<Stereo> outs ((size_t) nSrc);
     for (auto& o : outs) o.resize (total);
@@ -391,22 +391,37 @@ inline std::vector<Stereo> runModel (const demucscpp::demucs_model& model, const
     return outs;
 }
 
-// Splits into instruments. A loop is tiled first, so that its stems loop without a click.
+// Splits into instruments. For a loop, the end is put before it and the start after it (it is "wrapped"),
+// so the model hears the loop as it turns; then a short crossfade makes the stems loop without a click.
 inline std::vector<Stereo> separate (const demucscpp::demucs_model& model, const Stereo& mix, bool seamlessLoop, int threads, const Progress& progress)
 {
     if (mix.size() == 0) return {};
     if (! seamlessLoop || mix.size() > 30 * kRate)
         return runModel (model, mix, threads, progress);
     const int L = mix.size();
-    const int need = (int) (8.5 * kRate);
-    int copies = std::max (3, (need + L - 1) / L + 2);
-    if (copies % 2 == 0) ++copies;
-    Stereo tiled; tiled.resize (L * copies);
-    for (int c = 0; c < copies; ++c)
-        for (int i = 0; i < L; ++i) { tiled.l[(size_t) (c * L + i)] = mix.l[(size_t) i]; tiled.r[(size_t) (c * L + i)] = mix.r[(size_t) i]; }
-    auto stems = runModel (model, tiled, 1, progress);
-    const int mid = (copies / 2) * L;
-    for (auto& s : stems) s = s.slice (mid, mid + L);
+    const int C = 2 * kRate;                       // 2 seconds of context on each side
+    const int total = std::max (L + 2 * C, (int) (8.0 * kRate));
+    Stereo wrapped; wrapped.resize (total);
+    for (int j = 0; j < total; ++j)
+    {
+        const int k = (((j - C) % L) + L) % L;
+        wrapped.l[(size_t) j] = mix.l[(size_t) k]; wrapped.r[(size_t) j] = mix.r[(size_t) k];
+    }
+    auto outs = runModel (model, wrapped, threads, progress);
+    const int X = std::min (L / 4, (int) (0.03 * kRate));   // 30 ms crossfade at the loop point
+    std::vector<Stereo> stems;
+    for (auto& o : outs)
+    {
+        Stereo s = o.slice (C, C + L);
+        for (int i = 0; i < X; ++i)
+        {
+            // the start fades in from what follows the end of the loop: end -> start is continuous
+            const float w = (float) i / (float) X;
+            s.l[(size_t) i] = o.l[(size_t) (C + i)] * w + o.l[(size_t) (C + L + i)] * (1.0f - w);
+            s.r[(size_t) i] = o.r[(size_t) (C + i)] * w + o.r[(size_t) (C + L + i)] * (1.0f - w);
+        }
+        stems.push_back (std::move (s));
+    }
     return stems;
 }
 

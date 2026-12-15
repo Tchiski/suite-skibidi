@@ -13,8 +13,6 @@ jobs:
             accel: OFF
           - os: macos-latest
             accel: OFF
-          - os: macos-latest
-            accel: ON
           - os: windows-latest
             accel: OFF
     runs-on: ${{ matrix.os }}

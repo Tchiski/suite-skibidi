@@ -69,7 +69,11 @@ jobs:
                    --identifier com.tchiskibidi.vst3 --version 1.0 vst3.pkg
           pkgbuild --root pkgroot/au --component-plist au.plist --install-location /Library/Audio/Plug-Ins/Components \
                    --identifier com.tchiskibidi.au --version 1.0 --scripts scripts au.pkg
-          productbuild --package vst3.pkg --package au.pkg dist/Tchiskibidi-Installer-macOS.pkg
+          # TCHISKI SPLIT's brain (Demucs weights), shared by the VST3 and the AU
+          python3 Tools/split/get_models.py modelsroot
+          pkgbuild --root modelsroot --install-location "/Library/Application Support/Tchiskibidi/Split" \
+                   --identifier com.tchiskibidi.split.models --version 1.0 models.pkg
+          productbuild --package vst3.pkg --package au.pkg --package models.pkg dist/Tchiskibidi-Installer-macOS.pkg
 
       # ---------- Windows: one double-click .exe installer ----------
       - name: Make Windows installer
@@ -78,6 +82,7 @@ jobs:
           set -e
           choco install innosetup -y --no-progress
           mkdir -p win/vst3 dist
+          python Tools/split/get_models.py models
           find build -type d -name "*.vst3" -path "*/Release/VST3/*" -prune -exec cp -R {} win/vst3/ \;
           cat > installer.iss <<'EOF'
           [Setup]
@@ -94,6 +99,7 @@ jobs:
           OutputBaseFilename=Tchiskibidi-Installer-Windows
           [Files]
           Source: "win\vst3\*"; DestDir: "{commoncf64}\VST3"; Flags: ignoreversion recursesubdirs createallsubdirs
+          Source: "models\*"; DestDir: "{commonappdata}\Tchiskibidi\Split"; Flags: ignoreversion
           EOF
           "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" installer.iss
 

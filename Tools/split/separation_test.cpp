@@ -23,7 +23,7 @@ int main (int argc, char** argv)
         if (! ok) { ++fails; continue; }
         auto band = makeBand (95, 4, 0, 7, true);
         t0 = std::chrono::steady_clock::now();
-        auto stems = separate (*m, band.mix, true, 1, [] (float) { return true; });
+        auto stems = separate (*m, band.mix, true, 2, [] (float) { return true; });
         const double ts = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
         std::printf ("RESULT loop of %.1f s separated in %.1f s (%d stems)\n", band.mix.size() / (double) kRate, ts, (int) stems.size());
         const double cd = corr (stems[0], band.drums), cb = corr (stems[1], band.bass), cv = corr (stems[3], band.voice);
