@@ -2,6 +2,12 @@
 
 // TCHISKI SPLIT: drop a loop (or a sample), get each instrument back as its own loop,
 // or cut a sample made of several loops into separate loops.
+//
+// Tempo, the important part:
+//  - "the tempo of the sample" is the tempo the sample was played at (found by listening, can be corrected)
+//  - the results come out AT THE TEMPO OF THE PROD by default: they are time-stretched (pitch kept)
+//    and cut to whole bars, so they fall right on Ableton's grid whatever Ableton's warp does.
+//    They can also come out at the sample's own tempo.
 // The work runs in a background thread; the plugin passes its input through and can play the result.
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -18,12 +24,16 @@ using tsplit::kRate;
 
 struct Lane
 {
-    juce::String name, sub;
+    juce::String name, sub, fileBase;
     juce::Colour colour;
-    Stereo audio, original;
-    juce::File file, originalFile;
+    int stem = -1;               // which instrument (-1 for a loop cut from a row of loops)
+    double bars = 0.0;           // whole bars of the sample (0 = not a whole number)
+    Stereo raw, rawClean;        // at the sample's tempo
+    Stereo audio;                // what comes out (at the chosen tempo)
+    juce::File rawFile, rawCleanFile, file;
+    double renderedBpm = 0.0, fromBpm = 0.0;   // the tempo it came out at, and the sample's tempo it was made from
     bool cleaned = false;
-    std::vector<float> peaks;   // for the drawing
+    std::vector<float> peaks;
 };
 
 inline std::vector<float> makePeaks (const Stereo& s, int n = 600)
@@ -40,7 +50,7 @@ inline std::vector<float> makePeaks (const Stereo& s, int n = 600)
     return p;
 }
 
-class SplitProcessor : public juce::AudioProcessor
+class SplitProcessor : public juce::AudioProcessor, private juce::Timer
 {
 public:
     SplitProcessor()
@@ -48,8 +58,9 @@ public:
           apvts (*this, nullptr, "SplitState", createLayout())
     {
         formats.registerBasicFormats();
+        startTimerHz (2);
     }
-    ~SplitProcessor() override { cancel = true; worker.stopThread (60000); }
+    ~SplitProcessor() override { stopTimer(); cancel = true; worker.stopThread (60000); }
 
     juce::AudioProcessorValueTreeState apvts;
 
@@ -59,6 +70,7 @@ public:
     std::atomic<double> playPos { 0.0 };   // in 44.1 kHz samples, for the playhead
     std::atomic<int> playLen { 1 };
     std::atomic<int> generation { 0 };     // bumps when the lanes change, the window redraws them
+    std::atomic<int> infoGen { 0 };        // bumps when the tempo / key / name change
     std::array<std::atomic<bool>, 16> solo {}, mute {};
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
@@ -67,6 +79,7 @@ public:
         l.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "mode", 1 }, u8 ("Ce qu'on sépare"), juce::StringArray { u8 ("Les instruments empilés"), u8 ("Les boucles à la suite") }, 0));
         l.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "six", 1 }, "6 instruments", false));
         l.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "bars", 1 }, u8 ("Où couper"), juce::StringArray { "Auto", "1 mesure", "2 mesures", "4 mesures", "8 mesures" }, 0));
+        l.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "out", 1 }, u8 ("Tempo des pistes"), juce::StringArray { u8 ("Au tempo de la prod"), u8 ("Au tempo d'origine") }, 0));
         l.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "play", 1 }, u8 ("Écouter"), false));
         l.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { "volume", 1 }, u8 ("Volume de l'écoute"), juce::NormalisableRange<float> (0.0f, 1.0f), 0.8f));
         return l;
@@ -98,9 +111,13 @@ public:
         juce::ScopedNoDenormals nd;
         midi.clear();
         const int n = buffer.getNumSamples();
+        double ppq = 0.0; bool hostPlaying = false;
         if (auto* ph = getPlayHead())
             if (auto pos = ph->getPosition())
+            {
                 if (auto b = pos->getBpm()) hostBpm = *b;
+                if (auto p = pos->getPpqPosition()) { ppq = *p; hostPlaying = pos->getIsPlaying(); }
+            }
         if (param ("play") < 0.5f) return;   // the input passes through untouched
         const juce::SpinLock::ScopedTryLockType tl (laneLock);
         if (! tl.isLocked() || lanes.empty()) return;
@@ -115,18 +132,26 @@ public:
             if (only < 0) for (size_t i = 0; i < lanes.size() && i < mute.size(); ++i) if (! mute[i].load()) { only = (int) i; break; }
             if (only < 0) return;
         }
-        int len = 0;
-        for (size_t i = 0; i < lanes.size(); ++i) if (! loops || (int) i == only) len = std::max (len, lanes[i].audio.size());
+        int len = 0; double bars = 0.0, rendered = 0.0;
+        for (size_t i = 0; i < lanes.size(); ++i)
+            if (! loops || (int) i == only) { len = std::max (len, lanes[i].audio.size()); bars = lanes[i].bars; rendered = lanes[i].renderedBpm; }
         if (len < 2) return;
         playLen = len;
         const double step = (double) kRate / juce::jmax (8000.0, hostRate);
         const float vol = param ("volume"), g = vol * vol * 1.4f;
         double pos = playPos.load();
+        // when Ableton plays and the result is at its tempo, the listening follows Ableton's bars
+        const double hb = hostBpm.load();
+        if (hostPlaying && bars > 0.0 && hb > 30.0 && std::abs (rendered - hb) < 0.01)
+        {
+            const double beats = bars * 4.0;
+            pos = std::fmod (std::fmod (ppq, beats) + beats, beats) / beats * len;
+        }
         auto* L = buffer.getWritePointer (0);
         auto* R = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : nullptr;
         for (int k = 0; k < n; ++k)
         {
-            if (pos >= len) pos -= len;
+            while (pos >= len) pos -= len;
             const int i0 = (int) pos; const int i1 = (i0 + 1) % len; const float fr = (float) (pos - i0);
             float l = 0.0f, r = 0.0f;
             for (size_t j = 0; j < lanes.size(); ++j)
@@ -157,49 +182,49 @@ public:
              + (srcIsLoop ? u8 (" · ") + num (std::abs (analysis.bars - std::round (analysis.bars)) < 0.15 ? std::round (analysis.bars) : analysis.bars) + " mesures" : juce::String());
     }
     double bpm() const { const juce::ScopedLock sl (infoLock); return analysis.bpm; }
-    int tempoSource() const { return tempoFrom; }   // 0 found by listening, 1 typed, 2 the session's tempo
+    bool bpmWasTyped() const { return bpmTyped; }
     double sessionBpm() const { return hostBpm.load(); }
+    bool outAtProd() const { return param ("out") < 0.5f && hostBpm.load() > 30.0; }
+    double outputBpm() const { return outAtProd() ? hostBpm.load() : bpm(); }
     int keyRoot() const { const juce::ScopedLock sl (infoLock); return analysis.key; }
     bool keyMinor() const { const juce::ScopedLock sl (infoLock); return analysis.minor; }
-    bool keyWasEdited() const { return keyEdited; }
     static juce::String keyName (int root, bool minor) { return root < 0 ? juce::String ("?") : u8 (tsplit::noteName (root)) + (minor ? " mineur" : " majeur"); }
+    juce::String message() const { const juce::ScopedLock sl (infoLock); return msg; }
+    std::vector<float> sourcePeaks() const { const juce::ScopedLock sl (infoLock); return srcPeaks; }
+    juce::File outputFolder() const { const juce::ScopedLock sl (infoLock); return outFolder; }
+    bool resultIsLoops() const { return lanesAreLoops; }
 
     // corrections by hand
-    void setBpm (double v, int from = 1)
+    void setBpm (double v)
     {
         if (busy() || source.size() == 0 || v < 40.0 || v > 250.0) return;
         { const juce::ScopedLock sl (infoLock); tsplit::setTempo (analysis, v, source.size(), srcIsLoop); }
-        tempoFrom = from; savedBpm = v;
+        bpmTyped = true; savedBpm = v;
         juce::MessageManager::callAsync ([this, v] { apvts.state.setProperty ("bpm", v, nullptr); });
         ++infoGen;
+        if (lanesAreLoops && ! lanes.empty()) cut();   // the loops are cut on the beat grid: cut again with the right tempo
     }
     void setKey (int root, bool minor)
     {
         if (source.size() == 0) return;
         { const juce::ScopedLock sl (infoLock); analysis.key = root; analysis.minor = minor; }
-        keyEdited = true; savedKey = root + (minor ? 12 : 0);
+        savedKey = root + (minor ? 12 : 0);
         juce::MessageManager::callAsync ([this, k = savedKey] { apvts.state.setProperty ("key", k, nullptr); });
         ++infoGen;
+        forceRender = true;   // the key is in the file names
     }
-    std::atomic<int> infoGen { 0 };
-    juce::String message() const { const juce::ScopedLock sl (infoLock); return msg; }
-    std::vector<float> sourcePeaks() const { const juce::ScopedLock sl (infoLock); return srcPeaks; }
-    juce::File outputFolder() const { const juce::ScopedLock sl (infoLock); return outFolder; }
-    bool resultIsLoops() const { return lanesAreLoops; }
 
     struct LaneView { juce::String name, sub; juce::Colour colour; juce::File file; bool cleaned; std::vector<float> peaks; };
     std::vector<LaneView> laneViews() const
     {
         const juce::ScopedLock sl (laneMsgLock);
         std::vector<LaneView> v;
-        for (auto& l : lanes) v.push_back ({ l.name, l.sub, l.colour, l.file, l.cleaned, l.peaks });
+        for (auto& l : lanes)
+            v.push_back ({ l.name, l.sub + (l.renderedBpm > 0.0 ? u8 (" · ") + num (l.renderedBpm) + " BPM" : juce::String()), l.colour, l.file, l.cleaned, l.peaks });
         return v;
     }
 
-    static bool isAudioFile (const juce::String& path)
-    {
-        return juce::File (path).hasFileExtension ("wav;aif;aiff;mp3;flac;ogg;m4a");
-    }
+    static bool isAudioFile (const juce::String& path) { return juce::File (path).hasFileExtension ("wav;aif;aiff;mp3;flac;ogg;m4a"); }
 
     void load (const juce::File& f)
     {
@@ -210,12 +235,12 @@ public:
     {
         if (busy()) return;
         setLanes ({}, false);
-        { const juce::ScopedLock sl (infoLock); srcName = {}; srcInfo = {}; srcPeaks.clear(); msg = {}; sourceFile = juce::File(); source = Stereo(); }
-        savedBpm = 0.0; savedKey = -1; lastSourcePath = {};
+        { const juce::ScopedLock sl (infoLock); srcName = {}; srcPeaks.clear(); msg = {}; sourceFile = juce::File(); source = Stereo(); }
+        savedBpm = 0.0; savedKey = -1; lastSourcePath = {}; bpmTyped = false;
         apvts.state.setProperty ("bpm", 0.0, nullptr); apvts.state.setProperty ("key", -1, nullptr);
+        apvts.state.setProperty ("source", "", nullptr); apvts.state.setProperty ("lanes", "", nullptr);
         ++infoGen;
         state = Empty;
-        apvts.state.setProperty ("source", "", nullptr);
     }
     void cut()
     {
@@ -233,34 +258,26 @@ public:
         if (busy() || lanesAreLoops) return;
         start ([this, i]
         {
-            std::vector<Stereo> originals; Stereo mix;
-            juce::File target; bool wasClean = false;
+            std::vector<Stereo> raws;
+            bool wasClean = false, have = false;
             {
                 const juce::ScopedLock sl (laneMsgLock);
                 if (i < 0 || i >= (int) lanes.size()) return;
-                for (auto& l : lanes) originals.push_back (l.original);
+                for (auto& l : lanes) raws.push_back (l.raw);
                 wasClean = lanes[(size_t) i].cleaned;
-                target = lanes[(size_t) i].originalFile.getSiblingFile (lanes[(size_t) i].originalFile.getFileNameWithoutExtension() + u8 (" (nettoyé).wav"));
+                have = lanes[(size_t) i].rawClean.size() > 0;
             }
-            Stereo result;
-            if (! wasClean)
+            if (! wasClean && ! have)
             {
-                setMessage (u8 ("nettoyage…"));
-                Stereo m; m.resize (originals[0].size());
-                for (auto& o : originals) for (int k = 0; k < m.size(); ++k) { m.l[(size_t) k] += o.l[(size_t) k]; m.r[(size_t) k] += o.r[(size_t) k]; }
-                result = tsplit::clean (m, originals, i);
-                writeWav (target, result);
-            }
-            {
-                const juce::SpinLock::ScopedLockType a (laneLock);
+                state = Working; setMessage (u8 ("nettoyage…"));
+                Stereo m; m.resize (raws[0].size());
+                for (auto& o : raws) for (int k = 0; k < m.size(); ++k) { m.l[(size_t) k] += o.l[(size_t) k]; m.r[(size_t) k] += o.r[(size_t) k]; }
+                auto result = tsplit::clean (m, raws, i);
                 const juce::ScopedLock sl (laneMsgLock);
-                auto& l = lanes[(size_t) i];
-                l.cleaned = ! wasClean;
-                l.audio = wasClean ? l.original : result;
-                l.file = wasClean ? l.originalFile : target;
-                l.peaks = makePeaks (l.audio);
+                lanes[(size_t) i].rawClean = std::move (result);
             }
-            ++generation; saveLanes();
+            { const juce::ScopedLock sl (laneMsgLock); lanes[(size_t) i].cleaned = ! wasClean; }
+            renderLanes (true, i);
             state = Done; setMessage ({});
         });
     }
@@ -304,20 +321,20 @@ public:
 private:
     struct Worker : public juce::Thread
     {
-        Worker() : juce::Thread ("Tchiskibidi Split") {}
+        Worker() : juce::Thread ("Tchiski Split") {}
         std::function<void()> job;
         void run() override { if (job) job(); }
     } worker;
 
     juce::AudioFormatManager formats;
     double hostRate = 44100.0;
-    std::atomic<bool> cancel { false };
+    std::atomic<bool> cancel { false }, forceRender { false };
+    double lastWant = 0.0;
     juce::CriticalSection infoLock, laneMsgLock;
     juce::SpinLock laneLock;
-    juce::String srcName, srcInfo, msg;
+    juce::String srcName, msg;
     std::atomic<double> hostBpm { 0.0 };
-    std::atomic<int> tempoFrom { 0 };
-    std::atomic<bool> keyEdited { false };
+    std::atomic<bool> bpmTyped { false };
     bool srcIsLoop = true;
     double savedBpm = 0.0; int savedKey = -1; juce::String lastSourcePath;
     std::vector<float> srcPeaks;
@@ -337,7 +354,7 @@ private:
         worker.startThread (juce::Thread::Priority::low);
     }
     void setMessage (const juce::String& m) { const juce::ScopedLock sl (infoLock); msg = m; }
-    void fail (const juce::String& m) { setMessage (m); state = source.size() > 0 ? Ready : Empty; }
+    void fail (const juce::String& m) { setMessage (m); state = source.size() > 0 ? (lanes.empty() ? Ready : Done) : Empty; }
 
     void setLanes (std::vector<Lane>&& v, bool loops)
     {
@@ -349,6 +366,25 @@ private:
         for (auto& m : mute) m = false;
         playPos = 0.0;
         ++generation;
+    }
+
+    // message thread: when the tempo of the prod, the choice of tempo or the sample's tempo changes, the results follow
+    void timerCallback() override
+    {
+        if (busy()) return;
+        const bool forced = forceRender.exchange (false);
+        bool need = forced;
+        {
+            const juce::ScopedLock sl (laneMsgLock);
+            if (lanes.empty()) return;
+            const double want = outputBpm();
+            const double from = bpm();
+            for (auto& l : lanes) if (std::abs (l.renderedBpm - want) > 0.005 || (l.stem >= 0 && std::abs (l.fromBpm - from) > 0.005)) need = true;
+        }
+        // wait until the tempo stops moving (tempo automation, typing a new tempo in Ableton)
+        const double want = outputBpm();
+        if (std::abs (want - lastWant) > 0.005) { lastWant = want; if (forced) forceRender = true; return; }
+        if (need) start ([this] { state = Working; setMessage (u8 ("mise au tempo…")); renderLanes (false, -1); state = Done; setMessage ({}); });
     }
 
     void readSource (const juce::File& f)
@@ -373,42 +409,31 @@ private:
             if (std::abs (ratio - 1.0) < 1.0e-9) std::copy (buf.getReadPointer (ch), buf.getReadPointer (ch) + outN, dst.begin());
             else interp.process (ratio, buf.getReadPointer (ch), dst.data(), outN, n, 0);
         }
-        { const juce::ScopedLock sl (infoLock); source = std::move (s); }
-        const double secs = (double) source.size() / kRate;
+        const double secs = (double) outN / kRate;
         srcIsLoop = secs <= 40.0;
-        auto an = tsplit::analyze (source, srcIsLoop);
-        tempoFrom = 0;
-        // if it is the tempo of the session (or its double / half), take exactly the session's tempo
-        const double host = hostBpm.load();
-        if (host > 30.0)
-            for (double mult : { 1.0, 0.5, 2.0 })
-                if (std::abs (an.bpm / (host * mult) - 1.0) < 0.04) { tsplit::setTempo (an, host, source.size(), srcIsLoop); tempoFrom = 2; break; }
+        // between two tempos an octave apart (86 / 172), the one nearer the prod's tempo wins
+        auto an = tsplit::analyze (s, srcIsLoop, hostBpm.load());
+        bpmTyped = false;
+        if (f.getFullPathName() == lastSourcePath)
+        {
+            if (savedBpm > 0.0) { tsplit::setTempo (an, savedBpm, outN, srcIsLoop); bpmTyped = true; }
+            if (savedKey >= 0) { an.key = savedKey % 12; an.minor = savedKey >= 12; }
+        }
+        else { savedBpm = 0.0; savedKey = -1; }
+        lastSourcePath = f.getFullPathName();
         {
             const juce::ScopedLock sl (infoLock);
+            source = std::move (s);
             analysis = an;
             sourceFile = f;
             srcName = f.getFileName();
             srcPeaks = makePeaks (source, 800);
             msg = {};
         }
-        // a value corrected by hand earlier for this same file comes back
-        if (f.getFullPathName() == lastSourcePath)
-        {
-            if (savedBpm > 0.0) { const juce::ScopedLock sl (infoLock); tsplit::setTempo (analysis, savedBpm, source.size(), srcIsLoop); tempoFrom = 1; }
-            if (savedKey >= 0) { const juce::ScopedLock sl (infoLock); analysis.key = savedKey % 12; analysis.minor = savedKey >= 12; keyEdited = true; }
-        }
-        else { savedBpm = 0.0; savedKey = -1; keyEdited = false; }
-        lastSourcePath = f.getFullPathName();
         juce::MessageManager::callAsync ([this, path = f.getFullPathName()] { apvts.state.setProperty ("source", path, nullptr); });
         ++infoGen;
         setLanes ({}, false);
         state = Ready;
-    }
-
-    juce::String fileTag() const
-    {
-        const juce::ScopedLock sl (infoLock);
-        return " - " + num (analysis.bpm) + " BPM - " + keyName (analysis.key, analysis.minor);
     }
 
     juce::File newOutputFolder()
@@ -422,8 +447,14 @@ private:
         { const juce::ScopedLock sl (infoLock); outFolder = dir; }
         return dir;
     }
+    juce::String tag (double bpmValue) const
+    {
+        const juce::ScopedLock sl (infoLock);
+        return " - " + num (bpmValue) + " BPM - " + keyName (analysis.key, analysis.minor);
+    }
     static bool writeWav (const juce::File& f, const Stereo& s)
     {
+        f.getParentDirectory().createDirectory();
         f.deleteFile();
         juce::AudioBuffer<float> b (2, s.size());
         for (int i = 0; i < s.size(); ++i) { b.setSample (0, i, s.l[(size_t) i]); b.setSample (1, i, s.r[(size_t) i]); }
@@ -448,16 +479,56 @@ private:
         return s;
     }
 
+    // the results at the chosen tempo: time-stretched to whole bars of the prod (pitch kept), written as WAV
+    void renderLanes (bool onlyOne, int which)
+    {
+        const double sampleBpm = bpm(), want = outputBpm();
+        const auto dir = outputFolder();
+        std::vector<Lane> work;
+        { const juce::ScopedLock sl (laneMsgLock); work = lanes; }
+        double stemBars = 0.0;
+        { const juce::ScopedLock sl (infoLock); if (srcIsLoop && std::abs (analysis.bars - std::round (analysis.bars)) < 0.12 && analysis.bars >= 0.9) stemBars = std::round (analysis.bars); }
+        for (size_t i = 0; i < work.size(); ++i)
+        {
+            auto& l = work[i];
+            if (l.stem >= 0) l.bars = stemBars;   // the instruments last as long as the sample: its bars follow the tempo of the sample
+            if (onlyOne && (int) i != which && std::abs (l.renderedBpm - want) < 0.005) continue;
+            const Stereo& src = l.cleaned && l.rawClean.size() > 0 ? l.rawClean : l.raw;
+            int target = src.size();
+            if (std::abs (want - sampleBpm) > 0.005)
+                target = l.bars > 0.0 ? tsplit::barsLength (l.bars, want) : (int) std::round (src.size() * sampleBpm / want);
+            else if (l.bars > 0.0)
+                target = tsplit::barsLength (l.bars, sampleBpm);   // exactly whole bars, even at the sample's tempo
+            l.audio = tsplit::stretch (src, target, l.bars > 0.0);
+            const auto newFile = dir.getChildFile (l.fileBase + (l.cleaned ? u8 (" (nettoyé)") : juce::String()) + tag (want) + ".wav");
+            if (l.file != newFile && l.file.getParentDirectory() == dir) l.file.deleteFile();
+            l.file = newFile;
+            writeWav (l.file, l.audio);
+            l.renderedBpm = want; l.fromBpm = sampleBpm;
+            l.peaks = makePeaks (l.audio);
+            progress = (float) (i + 1) / (float) work.size();
+        }
+        {
+            const juce::SpinLock::ScopedLockType a (laneLock);
+            const juce::ScopedLock sl (laneMsgLock);
+            if (lanes.size() == work.size()) for (size_t i = 0; i < work.size(); ++i) { lanes[i].audio = std::move (work[i].audio); lanes[i].file = work[i].file; lanes[i].renderedBpm = work[i].renderedBpm; lanes[i].fromBpm = work[i].fromBpm; lanes[i].bars = work[i].bars; lanes[i].peaks = std::move (work[i].peaks); }
+        }
+        ++generation;
+        saveLanes();
+    }
+
     static juce::Colour stemColour (int i)
     {
         static const juce::uint32 c[] = { 0xffffb84d, 0xffff5f4d, 0xff3de8ff, 0xffff4fd8, 0xffc6ff3d, 0xffa98bff };
-        return juce::Colour (c[i % 6]);
+        return juce::Colour (c[(i % 6 + 6) % 6]);
     }
     static const char* stemSub (int i)
     {
         static const char* s[] = { "kick, caisse, charley", "basse, 808", "claviers, nappes, cuivres…", "chant, chops", "guitares", "piano, rhodes" };
-        return s[i % 6];
+        return s[(i % 6 + 6) % 6];
     }
+    // the raw files (at the sample's tempo) are kept in a sub-folder
+    juce::File rawFolder() const { return outputFolder().getChildFile (u8 ("tempo d'origine")); }
 
     void splitInstruments (bool six)
     {
@@ -475,51 +546,55 @@ private:
         if (cancel.load()) { fail ({}); return; }
         setMessage (u8 ("découpage…"));
         std::vector<Stereo> stems;
-        const bool isLoop = source.size() <= 30 * kRate;
+        double bars = 0.0;
+        { const juce::ScopedLock sl (infoLock); if (srcIsLoop && std::abs (analysis.bars - std::round (analysis.bars)) < 0.12 && analysis.bars >= 0.9) bars = std::round (analysis.bars); }
+        const bool seamless = bars > 0.0;
         const int threads = juce::jlimit (1, 4, juce::SystemStats::getNumPhysicalCpus() / 2);
         try
         {
-            stems = tsplit::separate (*model, source, isLoop, threads, [this] (float p) { progress = p; return ! cancel.load() && ! worker.threadShouldExit(); });
+            stems = tsplit::separate (*model, source, seamless, threads, [this] (float p) { progress = 0.9f * p; return ! cancel.load() && ! worker.threadShouldExit(); });
         }
         catch (const tsplit::Cancelled&) { fail (u8 ("Découpage annulé.")); return; }
         catch (const std::exception& e) { fail (u8 ("Problème pendant le découpage : ") + e.what()); return; }
-        setMessage (u8 ("écriture des fichiers…"));
-        const auto dir = newOutputFolder();
+        setMessage (u8 ("mise au tempo et écriture des fichiers…"));
+        newOutputFolder();
         std::vector<Lane> v;
         // the order shown: voice, drums, bass, (guitar, piano), the rest
         std::vector<int> order = six ? std::vector<int> { 3, 0, 1, 4, 5, 2 } : std::vector<int> { 3, 0, 1, 2 };
         int idx = 1;
+        const double sampleBpm = bpm();
         for (int s : order)
         {
             if (s >= (int) stems.size()) continue;
             Lane l;
-            l.name = u8 (tsplit::stemName (s)); l.sub = u8 (stemSub (s)); l.colour = stemColour (s);
-            const bool nearlyEmpty = stems[(size_t) s].rms() < 3.0e-4;
-            if (nearlyEmpty) l.sub = u8 ("presque vide : cet instrument ne joue pas ici");
-            l.audio = l.original = stems[(size_t) s];
-            l.file = l.originalFile = dir.getChildFile (juce::String (idx++).paddedLeft ('0', 2) + " " + u8 (tsplit::stemFile (s)) + fileTag() + ".wav");
-            writeWav (l.file, l.audio);
-            l.peaks = makePeaks (l.audio);
+            l.stem = s; l.bars = bars;
+            l.name = u8 (tsplit::stemName (s)); l.colour = stemColour (s);
+            l.sub = stems[(size_t) s].rms() < 3.0e-4 ? u8 ("presque vide : cet instrument ne joue pas ici") : u8 (stemSub (s));
+            l.fileBase = juce::String (idx++).paddedLeft ('0', 2) + " " + u8 (tsplit::stemFile (s));
+            l.raw = std::move (stems[(size_t) s]);
+            l.rawFile = rawFolder().getChildFile (l.fileBase + tag (sampleBpm) + ".wav");
+            writeWav (l.rawFile, l.raw);
             v.push_back (std::move (l));
         }
         setLanes (std::move (v), false);
-        saveLanes();
+        renderLanes (false, -1);
         progress = 1.0f; state = Done; setMessage ({});
     }
 
     void cutLoops (int barsChoice)
     {
-        state = Working; progress = 0.2f; setMessage (u8 ("recherche des boucles…"));
+        state = Working; progress = 0.1f; setMessage (u8 ("recherche des boucles…"));
         const int barsEach[] = { 0, 1, 2, 4, 8 };
-        // here the file is a row of loops: find the beat grid again, without assuming it is one loop
-        auto grid = tsplit::analyze (source, false);
+        // here the file is a row of loops: the beat grid of the tempo shown
+        auto grid = tsplit::analyze (source, false, bpm());
         tsplit::setTempo (grid, bpm(), source.size(), false);
         const auto pieces = tsplit::findLoops (source, grid, barsEach[juce::jlimit (0, 4, barsChoice)]);
         if (pieces.empty()) { fail (u8 ("Je n'ai pas trouvé de boucle dans ce fichier.")); return; }
-        const auto dir = newOutputFolder();
+        newOutputFolder();
         std::vector<Lane> v;
         const juce::Colour cols[] = { juce::Colour (0xff3de8ff), juce::Colour (0xffc6ff3d), juce::Colour (0xffff4fd8), juce::Colour (0xffffb84d), juce::Colour (0xffa98bff), juce::Colour (0xffff5f4d) };
         auto clock = [] (int samples) { const int s = samples / kRate; return juce::String (s / 60) + ":" + juce::String (s % 60).paddedLeft ('0', 2); };
+        const double sampleBpm = bpm();
         int k = 0;
         for (auto& p : pieces)
         {
@@ -528,16 +603,17 @@ private:
             l.name = "BOUCLE " + juce::String (k + 1);
             l.sub = juce::String (p.bars) + (p.bars > 1 ? " mesures" : " mesure") + u8 (" · ") + clock (p.start) + u8 (" → ") + clock (p.end);
             l.colour = cols[k % 6];
-            l.audio = l.original = source.slice (p.start, p.end);
-            l.file = l.originalFile = dir.getChildFile (juce::String (k + 1).paddedLeft ('0', 2) + " boucle " + juce::String (k + 1) + " (" + juce::String (p.bars) + " mesures)" + fileTag() + ".wav");
-            writeWav (l.file, l.audio);
-            l.peaks = makePeaks (l.audio);
+            l.bars = p.bars;
+            l.raw = source.slice (p.start, p.end);
+            l.fileBase = juce::String (k + 1).paddedLeft ('0', 2) + " boucle " + juce::String (k + 1) + " (" + juce::String (p.bars) + " mesures)";
+            l.rawFile = rawFolder().getChildFile (l.fileBase + tag (sampleBpm) + ".wav");
+            writeWav (l.rawFile, l.raw);
             v.push_back (std::move (l));
             ++k;
-            progress = 0.2f + 0.8f * (float) k / (float) pieces.size();
         }
         setLanes (std::move (v), true);
-        saveLanes();
+        setMessage (u8 ("mise au tempo…"));
+        renderLanes (false, -1);
         progress = 1.0f; state = Done; setMessage ({});
     }
 
@@ -546,7 +622,9 @@ private:
         juce::StringArray rows;
         {
             const juce::ScopedLock sl (laneMsgLock);
-            for (auto& l : lanes) rows.add (l.name + "|" + l.sub + "|" + l.colour.toString() + "|" + l.originalFile.getFullPathName() + "|" + (l.cleaned ? l.file.getFullPathName() : juce::String()));
+            for (auto& l : lanes)
+                rows.add (l.name + "|" + l.sub + "|" + l.colour.toString() + "|" + l.rawFile.getFullPathName() + "|" + juce::String (l.bars) + "|"
+                          + juce::String (l.stem) + "|" + l.fileBase + "|" + (l.cleaned ? "1" : "0") + "|" + l.file.getFullPathName() + "|" + juce::String (l.renderedBpm));
         }
         juce::MessageManager::callAsync ([this, rows, loops = lanesAreLoops.load()]
         {
@@ -561,19 +639,31 @@ private:
         for (auto& row : juce::StringArray::fromLines (saved))
         {
             auto f = juce::StringArray::fromTokens (row, "|", "");
-            if (f.size() < 5) continue;
+            if (f.size() < 10) continue;
             Lane l;
             l.name = f[0]; l.sub = f[1]; l.colour = juce::Colour::fromString (f[2]);
-            l.originalFile = l.file = juce::File (f[3]);
-            if (! l.originalFile.existsAsFile()) return;   // the files were moved: start again
-            l.original = l.audio = readWav (formats, l.originalFile);
-            if (f[4].isNotEmpty() && juce::File (f[4]).existsAsFile()) { l.file = juce::File (f[4]); l.audio = readWav (formats, l.file); l.cleaned = true; }
-            l.peaks = makePeaks (l.audio);
+            l.rawFile = juce::File (f[3]);
+            if (! l.rawFile.existsAsFile()) return;   // the files were moved: start again
+            l.bars = f[4].getDoubleValue(); l.stem = f[5].getIntValue(); l.fileBase = f[6]; l.cleaned = f[7] == "1";
+            l.raw = readWav (formats, l.rawFile);
+            l.file = juce::File (f[8]);
+            if (l.file.existsAsFile()) { l.audio = readWav (formats, l.file); l.renderedBpm = f[9].getDoubleValue(); l.fromBpm = bpm(); l.peaks = makePeaks (l.audio); }
             v.push_back (std::move (l));
         }
         if (v.empty()) return;
-        { const juce::ScopedLock sl (infoLock); outFolder = v.front().originalFile.getParentDirectory(); }
-        setLanes (std::move (v), (bool) apvts.state.getProperty ("lanesLoops", false));
+        { const juce::ScopedLock sl (infoLock); outFolder = v.front().rawFile.getParentDirectory().getParentDirectory(); }
+        const bool loops = (bool) apvts.state.getProperty ("lanesLoops", false);
+        // a cleaned stem is cleaned again from the raw stems (quick)
+        bool anyClean = false;
+        for (auto& l : v) anyClean |= l.cleaned;
+        if (anyClean && ! loops)
+        {
+            std::vector<Stereo> raws; for (auto& l : v) raws.push_back (l.raw);
+            Stereo m; m.resize (raws[0].size());
+            for (auto& o : raws) for (int k = 0; k < m.size(); ++k) { m.l[(size_t) k] += o.l[(size_t) k]; m.r[(size_t) k] += o.r[(size_t) k]; }
+            for (size_t i = 0; i < v.size(); ++i) if (v[i].cleaned) v[i].rawClean = tsplit::clean (m, raws, (int) i);
+        }
+        setLanes (std::move (v), loops);
         state = Done;
     }
 

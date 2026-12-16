@@ -190,7 +190,9 @@ L'installateur enlève tout seul les 9 anciens plugins de style.
 Mets TCHISKI SPLIT sur n'importe quelle piste (c'est un effet : le son de la piste passe sans changement).
 
 1. **Glisse une boucle ou un sample** dans la fenêtre (depuis Ableton, le Finder ou ton navigateur), ou clique **CHOISIR UN FICHIER**.
-   Le plugin trouve le tempo, le nombre de mesures et la tonalité.
+   Le plugin trouve le **tempo du sample**, le nombre de mesures et la tonalité.
+   Le tempo du sample, c'est le tempo auquel le sample a été joué (par exemple 86), **pas** celui de ta prod.
+   S'il se trompe, tape le bon tempo dans la case, ou **÷2** / **×2** ; la tonalité se change dans son menu.
 2. **Que veux-tu séparer ?**
    - **Les instruments empilés** : chaque instrument ressort en boucle séparée, exactement de la même longueur.
      **4 instruments** (batterie, basse, voix, le reste) ou **6** (en plus la guitare et le piano, un peu moins précis).
@@ -198,8 +200,17 @@ Mets TCHISKI SPLIT sur n'importe quelle piste (c'est un effet : le son de la pis
      **AUTO** coupe là où le son change, ou bien une boucle toutes les 1, 2, 4 ou 8 mesures.
 3. **✂ DÉCOUPER**. Pour une boucle de quelques secondes, compte environ une demi-minute (tout se calcule sur ton ordinateur, sans internet).
    Tu peux continuer à travailler pendant ce temps, ou **ANNULER**.
-4. Sur chaque résultat : **S** (solo), **M** (couper), **✨ nettoyer** (enlève les petits restes des autres instruments),
+4. **LES PISTES SORTENT** :
+   - **AU TEMPO DE TA PROD** (par défaut) : les pistes sont déjà mises au tempo de ton projet (le son ne change pas de hauteur)
+     et durent un nombre de mesures entier. Glisse-les dans Ableton : elles tombent pile sur la grille.
+     Si tu changes le tempo de ta prod, elles se refont toutes seules.
+   - **AU TEMPO DU SAMPLE** : elles gardent le tempo d'origine (laisse le Warp activé dans Ableton).
+   Les fichiers au tempo d'origine sont aussi rangés dans le sous-dossier *tempo d'origine*.
+5. Sur chaque résultat : **S** (solo), **M** (couper), **✨ nettoyer** (enlève les petits restes des autres instruments),
    **⠿ glisser** pour l'emmener dans Ableton. **▶ ÉCOUTER** joue le résultat en boucle ; **TOUTES LES PISTES** les glisse d'un coup.
 
 Les fichiers sont rangés dans *Musique / Tchiskibidi / Stems*. La séparation utilise Demucs (modèle libre, MIT),
 installé avec la suite. Batterie, basse et voix ressortent bien ; une nappe et un lead mélangés restent ensemble dans « le reste ».
+Astuce : quand tu glisses un clip d'Ableton dans SPLIT, Ableton donne le fichier d'origine (pas la version warpée).
+C'est normal, SPLIT retrouve le tempo d'origine et remet les pistes au tempo de ta prod.
+La mise au tempo utilise Signalsmith Stretch (libre, MIT).

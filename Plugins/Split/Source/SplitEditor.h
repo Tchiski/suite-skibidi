@@ -216,25 +216,34 @@ public:
         };
         bpmBox.setBounds (90, 172, 64, 24);
         view.addAndMakeVisible (bpmBox);
-        const char* bt[] = { u8"÷2", u8"×2", "= PROD" };
-        for (int k = 0; k < 3; ++k)
+        const char* bt[] = { "÷2", "×2" };
+        for (int k = 0; k < 2; ++k)
         {
             auto& b = tempoBtns[(size_t) k];
             const juce::String t = u8 (bt[k]);
-            b.painter = [this, k, t] (juce::Graphics& g, juce::Rectangle<float> r, bool, bool over, bool)
+            b.painter = [t] (juce::Graphics& g, juce::Rectangle<float> r, bool, bool over, bool) { chip (g, r, t, false, over, cyan, 11.0f); };
+            b.onClick = [this, k] { proc.setBpm (proc.bpm() * (k == 0 ? 0.5 : 2.0)); };
+            b.setTooltip (k == 0 ? u8 ("÷2 : si le tempo trouvé est le double du vrai tempo du sample.")
+                                 : u8 ("×2 : si le tempo trouvé est la moitié du vrai tempo du sample."));
+            b.setBounds (158 + k * 34, 172, 30, 24);
+            view.addAndMakeVisible (b);
+        }
+        // the tempo the results come out at
+        for (int k = 0; k < 2; ++k)
+        {
+            auto& b = outBtns[(size_t) k];
+            b.painter = [this, k] (juce::Graphics& g, juce::Rectangle<float> r, bool, bool over, bool)
             {
-                const auto label = k == 2 && proc.sessionBpm() > 30.0 ? t + " " + num (proc.sessionBpm()) : t;
-                chip (g, r, label, k == 2 && proc.tempoSource() == 2, over, cyan, 10.5f);
+                const bool prodKnown = proc.sessionBpm() > 30.0;
+                const bool on = k == 0 ? proc.outAtProd() : ! proc.outAtProd();
+                const auto label = k == 0 ? (prodKnown ? u8 ("AU TEMPO DE TA PROD · ") + num (proc.sessionBpm()) + " BPM" : u8 ("AU TEMPO DE TA PROD (lance Ableton)"))
+                                          : u8 ("AU TEMPO DU SAMPLE · ") + num (proc.bpm()) + " BPM";
+                chip (g, r, label, on, over, lime, 10.5f);
             };
-            b.onClick = [this, k]
-            {
-                if (k == 2) { if (proc.sessionBpm() > 30.0) proc.setBpm (proc.sessionBpm(), 2); }
-                else proc.setBpm (proc.bpm() * (k == 0 ? 0.5 : 2.0));
-            };
-            b.setTooltip (k == 0 ? u8 ("÷2 : moitié moins vite (si le tempo trouvé est le double du vrai).")
-                        : k == 1 ? u8 ("×2 : deux fois plus vite (si le tempo trouvé est la moitié du vrai).")
-                                 : u8 ("= PROD : prend le tempo de ton projet Ableton."));
-            b.setBounds (k == 2 ? 226 : 158 + k * 34, 172, k == 2 ? 104 : 30, 24);
+            b.onClick = [this, k] { setParam ("out", (float) k); for (auto& o : outBtns) o.repaint(); };
+            b.setTooltip (k == 0 ? u8 ("Les pistes sortent déjà mises au tempo de ton projet (le son ne change pas de hauteur) et durent un nombre de mesures entier : glisse-les, elles tombent pile sur la grille d'Ableton.")
+                                 : u8 ("Les pistes gardent le tempo d'origine du sample. Dans Ableton, laisse le Warp activé et vérifie que le tempo du clip est bien celui du sample."));
+            b.setBounds (k == 0 ? 444 : 744, 190, k == 0 ? 296 : 230, 24);
             view.addAndMakeVisible (b);
         }
         keyBtn.painter = [this] (juce::Graphics& g, juce::Rectangle<float> r, bool, bool over, bool)
@@ -370,9 +379,9 @@ private:
     juce::Component view;
     Layer bg, source, status;
     ui::PaintButton chooseBtn, changeBtn, cutBtn, play, folderBtn, keyBtn;
-    std::array<ui::PaintButton, 3> tempoBtns;
+    std::array<ui::PaintButton, 2> tempoBtns, outBtns;
     juce::Label bpmBox;
-    int shownInfo = -1; bool infoBusy = false;
+    int shownInfo = -1, shownOut = -1; bool infoBusy = false;
     std::array<ui::PaintButton, 2> modeBtns;
     std::array<ui::PaintButton, 7> optBtns;
     std::array<std::unique_ptr<LaneComp>, 16> laneComps;
@@ -403,10 +412,11 @@ private:
         const bool can = has && ! proc.busy();
         bpmBox.setVisible (has); keyBtn.setVisible (has);
         for (auto& b : tempoBtns) { b.setVisible (has); b.setEnabled (can); b.repaint(); }
+        for (auto& b : outBtns) { b.setVisible (has); b.repaint(); }
         bpmBox.setEditable (can, can, false);
         const double v = proc.bpm();
         if (! bpmBox.isBeingEdited()) bpmBox.setText (v > 0.0 ? num (v) : juce::String ("?"), juce::dontSendNotification);
-        bpmBox.setColour (juce::Label::outlineColourId, (proc.tempoSource() == 0 ? ui::cyan : ui::lime).withAlpha (0.7f));
+        bpmBox.setColour (juce::Label::outlineColourId, (proc.bpmWasTyped() ? ui::lime : ui::cyan).withAlpha (0.7f));
         keyBtn.repaint();
         source.repaint();
     }
@@ -532,10 +542,16 @@ private:
         g.setColour (muted); g.setFont (font (10.5f, false));
         g.drawFittedText (proc.sourceInfo(), juce::Rectangle<int> (76, 30, 246, 16), juce::Justification::centredLeft, 1, 0.8f);
         g.setFont (font (9.0f));
-        g.setColour (proc.tempoSource() == 0 ? muted : lime);
-        g.drawText (proc.tempoSource() == 0 ? u8 ("BPM trouvé à l'écoute :") : proc.tempoSource() == 2 ? u8 ("BPM calé sur ta prod :") : u8 ("BPM corrigé :"),
-                    juce::Rectangle<int> (76, 44, 200, 12), juce::Justification::centredLeft, false);
-        const juce::Rectangle<float> wr (430, 18, 626, 74);
+        g.setColour (proc.bpmWasTyped() ? lime : muted);
+        g.drawText (proc.bpmWasTyped() ? u8 ("TEMPO DU SAMPLE (corrigé) :") : u8 ("TEMPO DU SAMPLE (trouvé à l'écoute) :"),
+                    juce::Rectangle<int> (76, 44, 250, 12), juce::Justification::centredLeft, false);
+        g.setColour (muted); g.setFont (font (9.5f));
+        g.drawText (u8 ("LES PISTES SORTENT :"), juce::Rectangle<int> (430, 62, 300, 12), juce::Justification::centredLeft, false);
+        g.setColour (muted.withAlpha (0.8f));
+        g.drawText (proc.outAtProd() ? u8 ("déjà mises au tempo (le son ne change pas de hauteur), en mesures entières : pile sur la grille d'Ableton")
+                                     : u8 ("au tempo d'origine : dans Ableton, laisse le Warp activé"),
+                    juce::Rectangle<int> (540, 62, 516, 12), juce::Justification::centredLeft, false);
+        const juce::Rectangle<float> wr (430, 8, 626, 50);
         drawWave (g, wr, srcPeaks, text.withAlpha (0.85f));
         if (proc.param ("play") > 0.5f && shownPos >= 0.0)
         {
@@ -583,6 +599,8 @@ private:
             chooseBtn.setVisible (st == SplitProcessor::Empty);
             folderBtn.setVisible (proc.outputFolder().isDirectory());
         }
+        const int outKey = (int) std::round (proc.sessionBpm() * 100.0) * 2 + (proc.outAtProd() ? 1 : 0);
+        if (outKey != shownOut) { shownOut = outKey; for (auto& b : outBtns) b.repaint(); }
         const int ig = proc.infoGen.load();
         if (ig != shownInfo || busy != infoBusy) { shownInfo = ig; infoBusy = busy; refreshInfo(); }
         const int mode = (int) proc.param ("mode");
@@ -591,7 +609,7 @@ private:
         if (proc.param ("play") > 0.5f && ! laneViewsCache.empty() && ! proc.resultIsLoops())
         {
             const double pos = std::fmod (proc.playPos.load() / (double) juce::jmax (1, proc.playLen.load()), 1.0);
-            if (std::abs (pos - shownPos) > 0.001) { shownPos = pos; source.repaint (juce::Rectangle<int> (420, 0, 652, 110)); }
+            if (std::abs (pos - shownPos) > 0.001) { shownPos = pos; source.repaint (juce::Rectangle<int> (420, 0, 652, 60)); }
         }
         else if (shownPos >= 0.0) { shownPos = -1.0; source.repaint(); }
     }

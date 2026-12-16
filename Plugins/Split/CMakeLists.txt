@@ -30,7 +30,7 @@ juce_add_plugin(TchiskiSplit
     VST3_CATEGORIES Fx Tools)
 
 target_sources(TchiskiSplit PRIVATE Source/Plugin.cpp)
-target_include_directories(TchiskiSplit PRIVATE ${TCHISKIBIDI_SHARED_DIR} Source)
+target_include_directories(TchiskiSplit PRIVATE ${TCHISKIBIDI_SHARED_DIR} Source ${CMAKE_SOURCE_DIR}/ThirdParty/signalsmith)
 target_compile_definitions(TchiskiSplit PUBLIC
     JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_USE_MP3AUDIOFORMAT=1)
 if(MSVC)

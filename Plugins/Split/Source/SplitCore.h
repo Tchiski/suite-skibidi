@@ -9,6 +9,7 @@
 // Everything works at 44.1 kHz stereo (the rate of the model).
 
 #include "model.hpp"
+#include "signalsmith-stretch/signalsmith-stretch.h"
 #include <unsupported/Eigen/FFT>
 #include <algorithm>
 #include <array>
@@ -101,7 +102,7 @@ struct Analysis
 
 inline const char* noteName (int k) { static const char* n[] = { "Do", "Do#", "Ré", "Mib", "Mi", "Fa", "Fa#", "Sol", "Lab", "La", "Sib", "Si" }; return n[((k % 12) + 12) % 12]; }
 
-inline Analysis analyze (const Stereo& a, bool isLoop)
+inline Analysis analyze (const Stereo& a, bool isLoop, double preferBpm = 0.0)
 {
     Analysis an;
     if (a.size() < kRate / 4) return an;
@@ -124,40 +125,73 @@ inline Analysis analyze (const Stereo& a, bool isLoop)
         const float mean = std::accumulate (an.onset.begin(), an.onset.end(), 0.0f) / (float) std::max (1, nf);
         for (auto& v : an.onset) v = std::max (0.0f, v - mean);
     }
-    // tempo: autocorrelation of the onset strength, with a gentle preference around 105 BPM
-    double bestBpm = 100.0, best = -1.0;
-    for (double bpm = 60.0; bpm <= 190.0; bpm += 0.5)
+    // how well a tempo explains the onsets: autocorrelation at 1, 2, 3 and 4 beats (fractional lags)
+    auto ac = [&] (double lagFrames)
+    {
+        const int L0 = (int) lagFrames; const double fr = lagFrames - L0;
+        if (L0 + 1 >= nf - 1) return 0.0;
+        double acc = 0.0;
+        for (int f = 0; f + L0 + 1 < nf; ++f)
+            acc += (double) an.onset[(size_t) f] * ((1.0 - fr) * an.onset[(size_t) (f + L0)] + fr * an.onset[(size_t) (f + L0 + 1)]);
+        return acc / (double) (nf - L0);
+    };
+    auto combScore = [&] (double bpm)
     {
         const double lag = 6000.0 / bpm;
         double s = 0.0;
-        for (int m = 1; m <= 4; ++m)
+        for (int m = 1; m <= 4; ++m) s += ac (lag * m) / (double) m;
+        // the half beat (eighths) also helps to tell 86 from 129
+        s += 0.35 * ac (lag * 0.5);
+        return s;
+    };
+    // onsets falling on the beats of a grid that starts at the start of the file (a loop starts on the one)
+    auto gridScore = [&] (double bpm)
+    {
+        const double lag = 6000.0 / bpm;
+        double on = 0.0; int cnt = 0;
+        for (double t = 0.0; t < nf - 1; t += lag * 0.5, ++cnt)
         {
-            const int L = (int) std::round (lag * m);
-            if (L >= nf - 1) break;
-            double acc = 0.0;
-            for (int f = 0; f + L < nf; ++f) acc += (double) an.onset[(size_t) f] * an.onset[(size_t) (f + L)];
-            s += acc / (double) (nf - L) / (double) m;
+            const int c = (int) std::round (t);
+            float best = 0.0f;
+            for (int d = -2; d <= 2; ++d) { const int k = std::clamp (c + d, 0, nf - 1); best = std::max (best, an.onset[(size_t) k]); }
+            on += best * ((cnt % 2 == 0) ? 1.0 : 0.5);
         }
-        const double w = std::exp (-0.5 * std::pow (std::log2 (bpm / 110.0) / 0.5, 2.0));
-        if (s * w > best) { best = s * w; bestBpm = bpm; }
+        double mean = 0.0; for (auto v : an.onset) mean += v;
+        mean = mean / std::max (1, nf) + 1e-9;
+        return on / std::max (1, cnt) / mean;
+    };
+    // between 86 and 172, the one nearer the tempo of the project (or 105 BPM) wins
+    const double centre = preferBpm > 40.0 ? preferBpm : 105.0;
+    auto prior = [centre] (double bpm) { return std::exp (-0.5 * std::pow (std::log2 (bpm / centre) / 0.6, 2.0)); };
+    double bestBpm = 100.0, best = -1.0;
+    for (double bpm = 60.0; bpm <= 200.0; bpm += 0.25)
+    {
+        const double sc = combScore (bpm) * prior (bpm);
+        if (sc > best) { best = sc; bestBpm = bpm; }
+    }
+    // fine tuning around the peak
+    for (double bpm = bestBpm - 0.5; bpm <= bestBpm + 0.5; bpm += 0.02)
+    {
+        const double sc = combScore (bpm) * prior (bpm);
+        if (sc > best) { best = sc; bestBpm = bpm; }
     }
     const double secs = (double) a.size() / kRate;
     if (isLoop)
     {
-        // a loop holds a whole number of bars: the tempo that gives 1, 2, 4, 8 or 16 bars, closest to what we heard
-        // (between two candidates an octave apart, the one nearer 110 BPM wins: 140 rather than 70)
-        double pick = bestBpm, bestScore = -1e9;
-        for (int b : { 1, 2, 4, 8, 16, 32 })
+        // a loop holds a whole number of bars: among the tempos that give 1, 2, 3, 4, 6, 8... bars,
+        // keep the one the beats agree with most (and prefer 2, 4, 8 bars and tempos between 70 and 150)
+        double pick = 0.0, bestScore = -1.0, bestComb = 1e-12;
+        for (double bpm = 60.0; bpm <= 200.0; bpm += 0.5) bestComb = std::max (bestComb, combScore (bpm));
+        for (int b : { 1, 2, 3, 4, 6, 8, 12, 16, 24, 32 })
         {
             const double bpm = b * 4.0 * 60.0 / secs;
-            if (bpm < 60.0 || bpm > 200.0) continue;
-            const double err = std::abs (std::log2 (bpm / bestBpm));
-            const double octaveErr = std::abs (err - std::round (err));
-            if (octaveErr > 0.07) continue;   // only when the length really is a whole number of bars
-            const double score = -octaveErr * 4.0 - std::abs (std::log2 (bpm / 110.0));
+            if (bpm < 55.0 || bpm > 210.0) continue;
+            const double pow2 = (b & (b - 1)) == 0 ? 1.0 : 0.75;
+            const double score = (combScore (bpm) / bestComb) * (0.6 + 0.4 * std::min (2.0, gridScore (bpm)) / 2.0) * prior (bpm) * pow2;
             if (score > bestScore) { bestScore = score; pick = bpm; }
         }
-        if (bestScore > -1e8) bestBpm = pick;
+        // only if this tempo is really heard in the music (otherwise the file is not a clean loop)
+        if (pick > 0.0 && combScore (pick) > 0.55 * combScore (bestBpm)) bestBpm = pick;
     }
     an.bpm = bestBpm;
     // beat phase
@@ -442,6 +476,59 @@ inline std::vector<Stereo> separate (const demucscpp::demucs_model& model, const
     }
     return stems;
 }
+
+//==============================================================================
+// Time-stretch (Signalsmith Stretch, MIT): changes the tempo without changing the pitch.
+// outLen = the exact length wanted. A loop is wrapped first so that it still loops without a click.
+inline Stereo stretch (const Stereo& in, int outLen, bool seamlessLoop)
+{
+    const int L = in.size();
+    if (L < 64 || outLen < 64) return in;
+    if (std::abs (outLen - L) <= 1) { Stereo s = in; s.l.resize ((size_t) outLen, 0.0f); s.r.resize ((size_t) outLen, 0.0f); return s; }
+    const double ratio = (double) outLen / (double) L;
+    const int C = seamlessLoop ? std::min (L, (int) (1.5 * kRate)) : 0;   // context taken from the other end of the loop
+    const int inLen = L + 2 * C;
+    std::vector<float> il ((size_t) inLen), ir ((size_t) inLen);
+    for (int j = 0; j < inLen; ++j)
+    {
+        int k = j - C;
+        if (seamlessLoop) k = ((k % L) + L) % L; else k = std::clamp (k, 0, L - 1);
+        il[(size_t) j] = in.l[(size_t) k]; ir[(size_t) j] = in.r[(size_t) k];
+    }
+    const int Cout = (int) std::round (C * ratio);
+    const int total = outLen + 2 * Cout;
+    std::vector<float> ol ((size_t) total), orr ((size_t) total);
+    signalsmith::stretch::SignalsmithStretch<float> st (42);
+    st.presetDefault (2, (float) kRate);
+    float* ins[2] = { il.data(), ir.data() };
+    float* outs[2] = { ol.data(), orr.data() };
+    if (! st.exact (ins, inLen, outs, total))
+    {
+        // too short for the stretcher: plain resampling
+        for (int i = 0; i < total; ++i)
+        {
+            const double x = (double) i / ratio; const int x0 = std::min (inLen - 1, (int) x); const int x1 = std::min (inLen - 1, x0 + 1); const float fr = (float) (x - x0);
+            ol[(size_t) i] = il[(size_t) x0] + (il[(size_t) x1] - il[(size_t) x0]) * fr;
+            orr[(size_t) i] = ir[(size_t) x0] + (ir[(size_t) x1] - ir[(size_t) x0]) * fr;
+        }
+    }
+    Stereo out; out.resize (outLen);
+    for (int i = 0; i < outLen; ++i) { out.l[(size_t) i] = ol[(size_t) (Cout + i)]; out.r[(size_t) i] = orr[(size_t) (Cout + i)]; }
+    if (seamlessLoop)
+    {
+        const int X = std::min (outLen / 4, (int) (0.02 * kRate));
+        for (int i = 0; i < X && Cout + outLen + i < total; ++i)
+        {
+            const float w = (float) i / (float) X;
+            out.l[(size_t) i] = ol[(size_t) (Cout + i)] * w + ol[(size_t) (Cout + outLen + i)] * (1.0f - w);
+            out.r[(size_t) i] = orr[(size_t) (Cout + i)] * w + orr[(size_t) (Cout + outLen + i)] * (1.0f - w);
+        }
+    }
+    return out;
+}
+
+// how long N bars last at a tempo, in samples
+inline int barsLength (double bars, double bpm) { return (int) std::round (bars * 4.0 * 60.0 / bpm * kRate); }
 
 //==============================================================================
 // Cleaning: keep in this stem only what the other stems do not claim (soft mask, squared)
