@@ -199,6 +199,20 @@ Le bouton **JOUER** permet d'écouter sans lancer Ableton.
 **Économe** : une cassette vide ou coupée ne coûte rien, et quand rien ne joue la box se met en veille.
 L'installateur enlève tout seul les 9 anciens plugins de style.
 
+## Tchiskibidi Wah : la wah pour tes basses et tes guitares
+
+Mets-la sur ta piste de basse ou de guitare. La bosse verte, c'est le filtre : à gauche « ou », à droite « ah ».
+
+- **RECETTES** : clique pour partir d'un bon son (funk guitare, basse funky, wah en rythme, pédale à la main, fuzz wah, basse douce).
+- **MOUVEMENT** :
+  - **AUTO** : la wah suit ton jeu, chaque note fait « ouah ». SENSIBILITÉ = à partir de quelle force, VITESSE = à quelle vitesse elle se referme.
+  - **TEMPO** : elle bouge au rythme de ta prod (RYTHME : 1 mesure à 1/16), calée sur les mesures d'Ableton.
+  - **PÉDALE** : POSITION est ta pédale. Dessine son automation dans Ableton, ou relie-la à un bouton de ton clavier MIDI.
+  - POSITION = d'où elle part, AMPLITUDE = jusqu'où elle monte.
+- **SON** : GUITARE ou BASSE (la zone où elle se promène), COUINEMENT (plus pointu = ça « parle » plus),
+  GRAVE PROPRE (les basses restent propres sous la wah : monte-le sur une basse), SALETÉ (une fuzz après la wah).
+- **SORTIE** : MIX (wah / son d'origine) et OUTPUT. Le volume reste le même quand tu l'allumes : tu entends la couleur, pas un saut de volume.
+
 ## TCHISKI SPLIT : séparer une boucle en instruments
 
 Mets TCHISKI SPLIT sur n'importe quelle piste (c'est un effet : le son de la piste passe sans changement).
