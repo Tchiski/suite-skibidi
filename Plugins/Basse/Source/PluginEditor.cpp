@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "TchiskibidiVersion.h"
 
 using tchk::LNF;
 namespace music = tchk::music;
@@ -209,7 +210,7 @@ void BasseEditor::paintContent (juce::Graphics& g)
     auto dim = [&] (const juce::String& txt, int x, int y, int w = 200, float size = 12.0f, bool bold = true, juce::Justification j = juce::Justification::centredLeft)
     { g.setColour (LNF::textDim); g.setFont (LNF::font (size, bold)); g.drawText (txt, x, y, w, 18, j); };
     g.setColour (LNF::textDim); g.setFont (LNF::font (10.5f));
-    g.drawText ("T C H I S K I B I D I", 36, 22, 300, 14, juce::Justification::centredLeft);
+    g.drawText (tchk::headerText(), 36, 22, 300, 14, juce::Justification::centredLeft);
     g.setColour (juce::Colour (0xffffb0c4)); g.setFont (LNF::font (28.0f));
     g.drawText ("FUSION", 36, 32, 300, 30, juce::Justification::centredLeft);
     dim (TK_FR ("TONALITÉ"), 46, 64);

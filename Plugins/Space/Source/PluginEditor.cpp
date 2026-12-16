@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "TchiskibidiVersion.h"
 
 using tchk::LNF;
 
@@ -174,7 +175,7 @@ void TchiskibidiSpaceEditor::paintContent (juce::Graphics& g)
     // the name, in the cockpit
     g.setColour (juce::Colour (0xffd8f4ff));
     g.setFont (LNF::font (10.0f));
-    g.drawText ("T C H I S K I B I D I", 40, 30, 160, 14, juce::Justification::centred);
+    g.drawText (tchk::headerText(), 0, 30, 240, 14, juce::Justification::centred);
     g.setColour (LNF::text);
     g.setFont (LNF::font (32.0f));
     g.drawText ("SPACE", 30, 42, 180, 38, juce::Justification::centred);

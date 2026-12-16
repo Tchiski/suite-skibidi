@@ -6,6 +6,7 @@
 // The same engine renders the stems offline (WAV) and records the notes (MIDI).
 
 #include "TchiskibidiStyleDefs.h"
+#include "TchiskibidiReverb.h"
 
 namespace tstyle
 {
@@ -69,7 +70,7 @@ public:
         for (auto& p : pad) p.prepare (sr);
         rainHp.set (1500.0f, 0.7f, sr); rainLp.set (7000.0f, 0.7f, sr); hissHp.set (4000.0f, 0.7f, sr);
         wahF.reset();
-        reverb.setSampleRate (sampleRate); reverb.reset();
+        reverb.setSampleRate (sampleRate); reverb.setPreDelay (18.0f); reverb.setLowCut (220.0f); reverb.reset();
         lastStep = -1000000; qn = 0; padEnv = 0; toneL = toneR = 0; volSm = settings.volume;
         padAttack = 1.0f - std::exp (-1.0f / (1.2f * sr));
         padRelease = 1.0f - std::exp (-1.0f / (0.8f * sr));
@@ -370,7 +371,7 @@ private:
     SVF wahF, wahF2; int wahCount = 0;
     std::vector<float> chL, chR; int chLen = 1, chPos = 0; float chorusPh = 0;
     std::vector<float> wowL, wowR; int wowLen = 1, wowPos = 0; float wowPh = 0;
-    juce::Reverb reverb; float lastAmb = -1, lastSig = -1;
+    tchk::Reverb reverb; float lastAmb = -1, lastSig = -1;
     // live pads
     bool dropOn = false, breakOn = false, buildOn = false, fillOn = false, perfStut = false, suppressDrums = false;
     long buildStart = 0, fillStart = 0; float buildProgress = 0, dropSm = 0, breakSm = 0, buildSm = 0, djSm = 0;

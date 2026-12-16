@@ -5,6 +5,7 @@
 // the Tchiski mascot and a resizable editor base.
 
 #include <juce_audio_processors/juce_audio_processors.h>
+#include "TchiskibidiVersion.h"
 #include "TchiskibidiLookAndFeel.h"
 #include "TchiskibidiDSP.h"
 #include "TchiskibidiUI.h"
@@ -562,7 +563,7 @@ protected:
         sky.drawStaticStars (g);
         g.setColour (LNF::textDim);
         g.setFont (LNF::font (11.0f));
-        g.drawText ("T C H I S K I B I D I", 18, 10, 300, 14, juce::Justification::centredLeft);
+        g.drawText (tchk::headerText(), 18, 10, 300, 14, juce::Justification::centredLeft);
         g.setColour (LNF::text);
         g.setFont (LNF::font (28.0f));
         g.drawText (pluginName.toUpperCase(), 18, 22, 400, 32, juce::Justification::centredLeft);

@@ -434,7 +434,8 @@ void MasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     }
     clipGrDb = clipIn > 1.0e-5f ? juce::jmin (0.0f, gainToDb (clipOut) - gainToDb (clipIn)) : 0.0f;
 
-    limiter.setCeiling (limOn ? ceilingLin * 0.995f : 1000.0f);
+    // 0.5 dB of margin inside: after coming back to the normal rate, the true peaks stay under the ceiling
+    limiter.setCeiling (limOn ? ceilingLin * 0.94f : 1000.0f);
     limiter.setRelease (param ("release"));
     const float minGain = limiter.process (osData, numCh, osN);
     limiterGrDb = limOn ? gainToDb (minGain) : 0.0f;

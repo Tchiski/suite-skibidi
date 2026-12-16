@@ -7,6 +7,7 @@
 // one shared reverb, one DJ filter and one volume for the whole box.
 
 #include <juce_audio_processors/juce_audio_processors.h>
+#include "TchiskibidiReverb.h"
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "TchiskibidiStyleProcessor.h"
 
@@ -221,7 +222,7 @@ public:
             if (auto& e = slots[(size_t) i].eng) e->prepare (sr, maxBlock);
             slots[(size_t) i].toneL.reset(); slots[(size_t) i].toneR.reset(); slots[(size_t) i].quiet = 0;
         }
-        space.setSampleRate (sr); space.reset();
+        space.setSampleRate (sr); space.setPreDelay (20.0f); space.setLowCut (220.0f); space.reset();
         juce::Reverb::Parameters p; p.roomSize = 0.7f; p.damping = 0.55f; p.wetLevel = 1.0f; p.dryLevel = 0.0f; p.width = 1.0f;
         space.setParameters (p);
         djL.reset(); djR.reset();
@@ -622,7 +623,7 @@ private:
     double sr = 44100.0;
     int maxBlock = 512;
     std::vector<float> mixL, mixR, spL, spR, tmpL, tmpR;
-    juce::Reverb space;
+    tchk::Reverb space;
     BiquadTone djL, djR; float djSm = 0.0f, volSm = 0.8f; int djCount = 0; double outQuiet = 0.0;
 
     bool held[128] {};

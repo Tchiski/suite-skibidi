@@ -2,6 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "TchiskibidiDSP.h"
+#include "TchiskibidiReverb.h"
 #include "TchiskibidiParams.h"
 #include "AutoTune.h"
 
@@ -72,8 +73,15 @@ private:
     // comp
     tchk::Compressor comp;
     float compAvgPow = 1.0e-4f, kCompAvg = 0.0f;
-    // warmth
+    // warmth (2x oversampled: no harsh aliasing on the "s" sounds), then the low thumps it creates are filtered
     tchk::DCBlocker dc;
+    std::unique_ptr<juce::dsp::Oversampling<float>> warmOs;
+    tchk::StereoBiquad warmHp;
+    // the echo and the room step back while the voice speaks (ducking)
+    float duckEnv = 0.0f, duckAvg = 1.0e-4f, duckGainDb = 0.0f, kDuckAtt = 0.0f, kDuckRel = 0.0f, kDuckAvg = 0.0f, kDuckSmooth = 0.0f;
+    // safety at the output: never above -1 dBFS (transparent look-ahead limiter)
+    tchk::LookaheadLimiter safety;
+    tchk::DelayLine bypassDelay;   // A/B: the raw voice delayed like the processed one (no jump in time)
     // doubler
     tchk::DelayLine doublerLine;
     float lfo1 = 0.0f, lfo2 = 0.0f;
@@ -82,7 +90,7 @@ private:
     tchk::StereoBiquad delayHp, delayLp;
     juce::SmoothedValue<float> delaySamples;
     // reverb
-    juce::dsp::Reverb reverb;
+    tchk::Reverb reverb;
     tchk::StereoBiquad reverbHp;
     juce::AudioBuffer<float> fxBuffer, reverbBuffer;
 

@@ -19,6 +19,20 @@ Suite de plugins audio maison, en VST3 et AU, qui marche dans Ableton, FL Studio
 
 ---
 
+## Nouveautés v0.21 (révision du son de toute la suite)
+
+- **Le numéro de version** est écrit en haut de chaque plugin : tu vois tout de suite si c'est bien le nouvel installateur.
+- **Une nouvelle reverb pour toute la suite** (Space, Aurora, Twistybidi, BRRR, Supernova, Milky Way, Fusion) :
+  plus de son « métallique » ni de boue dans les graves. La queue est lisse, large, et s'arrête proprement.
+- **SPLIT** : les pistes sortent au tempo de ta prod, en boucles de mesures rondes, et tombent pile sur la grille d'Ableton.
+  Le tempo et la tonalité écrits dans le nom des samples sont lus directement ; la tonalité est mieux reconnue.
+- **Aurora (voix)** : la reverb arrive un peu après la voix (les mots restent clairs), l'écho et la reverb s'effacent quand tu chantes
+  et reviennent dans les silences, la chaleur ne crée plus de sifflements ni de grondements, et la voix ne dépasse plus jamais -1 dB.
+- **Prisme (mix)** : le compresseur n'est plus « pompé » par le kick ou la 808, et il garde le même volume :
+  quand tu compares avec / sans, tu entends la différence de son, pas juste un son plus fort.
+- **Zénith (master)** : les crêtes restent vraiment sous -1 dB (ce que demandent Spotify, Apple Music…).
+- **Space** : la reverb ne salit plus les graves et laisse un petit temps avant de répondre (plus la pièce est grande, plus il est long).
+
 ## Nouveautés v0.3 (toute la suite)
 
 - **Ciel animé** derrière chaque plugin, avec sa couleur : Space (mauve/rose/bleu), Mix (vert), Vocal (bleu nuit),
@@ -190,27 +204,30 @@ L'installateur enlève tout seul les 9 anciens plugins de style.
 Mets TCHISKI SPLIT sur n'importe quelle piste (c'est un effet : le son de la piste passe sans changement).
 
 1. **Glisse une boucle ou un sample** dans la fenêtre (depuis Ableton, le Finder ou ton navigateur), ou clique **CHOISIR UN FICHIER**.
-   Le plugin trouve le **tempo du sample**, le nombre de mesures et la tonalité.
-   Le tempo du sample, c'est le tempo auquel le sample a été joué (par exemple 86), **pas** celui de ta prod.
-   S'il se trompe, tape le bon tempo dans la case, ou **÷2** / **×2** ; la tonalité se change dans son menu.
+   - SPLIT trouve le **tempo du sample** : c'est le tempo auquel le sample a été joué (par exemple 86), **pas** celui de ta prod.
+     S'il est écrit dans le nom du fichier (« …_86BPM_… », « …_94_… »), il est lu directement ; sinon il est trouvé à l'écoute.
+     S'il se trompe, tape le bon chiffre ou clique **÷2** / **×2**.
+   - Il trouve aussi la **tonalité** (menu pour la changer) et la longueur de la boucle.
+     Beaucoup de boucles de packs font 16 mesures + 1 mesure où les dernières notes résonnent : SPLIT le voit.
 2. **Que veux-tu séparer ?**
-   - **Les instruments empilés** : chaque instrument ressort en boucle séparée, exactement de la même longueur.
+   - **Les instruments empilés** : chaque instrument ressort en boucle séparée.
      **4 instruments** (batterie, basse, voix, le reste) ou **6** (en plus la guitare et le piano, un peu moins précis).
    - **Les boucles à la suite** : ton sample contient plusieurs boucles l'une après l'autre, chacune ressort dans son fichier.
      **AUTO** coupe là où le son change, ou bien une boucle toutes les 1, 2, 4 ou 8 mesures.
 3. **✂ DÉCOUPER**. Pour une boucle de quelques secondes, compte environ une demi-minute (tout se calcule sur ton ordinateur, sans internet).
-   Tu peux continuer à travailler pendant ce temps, ou **ANNULER**.
-4. **LES PISTES SORTENT** :
-   - **AU TEMPO DE TA PROD** (par défaut) : les pistes sont déjà mises au tempo de ton projet (le son ne change pas de hauteur)
-     et durent un nombre de mesures entier. Glisse-les dans Ableton : elles tombent pile sur la grille.
-     Si tu changes le tempo de ta prod, elles se refont toutes seules.
-   - **AU TEMPO DU SAMPLE** : elles gardent le tempo d'origine (laisse le Warp activé dans Ableton).
-   Les fichiers au tempo d'origine sont aussi rangés dans le sous-dossier *tempo d'origine*.
+4. **Les pistes sortent toujours pareil** : **au tempo de ta prod**, en boucles d'un nombre de mesures rond (1, 2, 4, 8, 16…),
+   sans changer de hauteur. La fin qui résonne est reposée au début de la boucle, comme quand elle se répète : la boucle tourne sans coupure.
+   Glisse-les dans Ableton à la même mesure que le sample : **elles tombent pile sur la grille**.
+   Si tu changes le tempo de ta prod, elles se refont toutes seules.
+   *Si une piste n'est pas calée* (Ableton a voulu deviner son tempo lui-même) : **coupe le Warp** sur ce clip, elle est déjà au bon tempo.
 5. Sur chaque résultat : **S** (solo), **M** (couper), **✨ nettoyer** (enlève les petits restes des autres instruments),
-   **⠿ glisser** pour l'emmener dans Ableton. **▶ ÉCOUTER** joue le résultat en boucle ; **TOUTES LES PISTES** les glisse d'un coup.
+   **⠿ glisser** pour l'emmener dans Ableton. **▶ ÉCOUTER** joue le résultat (calé sur les mesures d'Ableton quand il joue) ;
+   **TOUTES LES PISTES** les glisse d'un coup.
 
-Les fichiers sont rangés dans *Musique / Tchiskibidi / Stems*. La séparation utilise Demucs (modèle libre, MIT),
-installé avec la suite. Batterie, basse et voix ressortent bien ; une nappe et un lead mélangés restent ensemble dans « le reste ».
-Astuce : quand tu glisses un clip d'Ableton dans SPLIT, Ableton donne le fichier d'origine (pas la version warpée).
-C'est normal, SPLIT retrouve le tempo d'origine et remet les pistes au tempo de ta prod.
-La mise au tempo utilise Signalsmith Stretch (libre, MIT).
+Les fichiers sont rangés dans *Musique / Tchiskibidi / Stems* ; les versions au tempo d'origine du sample sont dans le sous-dossier
+*tempo d'origine*. La séparation utilise Demucs (modèle libre, MIT), installé avec la suite. Batterie, basse et voix ressortent bien ;
+une nappe et un lead mélangés restent ensemble dans « le reste ». La mise au tempo utilise Signalsmith Stretch (libre, MIT).
+
+Pourquoi c'était trop rapide / trop lent avant : un sample de 17 mesures (16 + la fin qui résonne) est trop long pour qu'Ableton le prenne
+pour une boucle ; il essaie alors de deviner son tempo en l'écoutant, et sur une voix ou une basse seule il se trompe.
+Une boucle de 16 mesures pile, déjà au tempo de la prod, il ne peut plus se tromper.

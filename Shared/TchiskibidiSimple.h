@@ -4,6 +4,7 @@
 // drawn above the full editor ("Avancé"). The macros only move the plugin's real parameters.
 
 #include "TchiskibidiInstrumentUI.h"
+#include "TchiskibidiVersion.h"
 #include "TchiskibidiParams.h"
 
 namespace tchk
@@ -143,7 +144,7 @@ private:
 // the name of the plugin, engraved in a gradient (like Supernova)
 inline void drawTitle (juce::Graphics& g, const juce::String& name, float x, float y, juce::Colour light, juce::Colour deep, juce::Colour dim)
 {
-    g.setColour (dim); g.setFont (LNF::font (10.0f)); g.drawText ("T C H I S K I B I D I", (int) x + 2, (int) y, 260, 12, juce::Justification::centredLeft);
+    g.setColour (dim); g.setFont (LNF::font (10.0f)); g.drawText (tchk::headerText(), (int) x + 2, (int) y, 260, 12, juce::Justification::centredLeft);
     juce::GlyphArrangement ga; ga.addLineOfText (LNF::font (30.0f), name, x, y + 42.0f);
     juce::Path tp; ga.createPath (tp);
     g.setColour (juce::Colours::black.withAlpha (0.5f)); g.fillPath (tp, juce::AffineTransform::translation (0, 2));

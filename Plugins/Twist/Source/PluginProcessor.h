@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
+#include "TchiskibidiReverb.h"
 #include <juce_dsp/juce_dsp.h>
 #include "TchiskibidiUI.h"
 #include "TchiskibidiDSP.h"
@@ -143,7 +144,7 @@ private:
     // per-zone helpers
     int lastStep = -1; double stepStartWrite = 0, stepJump = 0, stepRate = 1; bool stepMute = false; float gateG = 1.0f;
     double grainPh = 0; float ringPh = 0, panPh = 0;
-    juce::Reverb ghostVerb;
+    tchk::Reverb ghostVerb;
     float envFast = 0, envSlow = 0; double lastHitBeat = -10;
     float pitchShift (int ch, double wAbs, double ratio);
     // live

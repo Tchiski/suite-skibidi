@@ -98,9 +98,57 @@ struct Analysis
     int firstBeat = 0;                    // samples
     double bars = 0.0;                    // length in bars of 4 beats
     std::vector<float> onset;             // onset strength, 100 frames per second
+    double keyFit[24] {};                 // how well each key fits the notes heard (0..11 major, 12..23 minor)
 };
 
 inline const char* noteName (int k) { static const char* n[] = { "Do", "Do#", "Ré", "Mib", "Mi", "Fa", "Fa#", "Sol", "Lab", "La", "Sib", "Si" }; return n[((k % 12) + 12) % 12]; }
+
+// how much each note (pitch class) sounds between loHz and hiHz, with a long analysis window
+// (fine enough for low notes: at 50 Hz, two notes are only 3 Hz apart)
+inline std::array<double, 12> noteChroma (const Stereo& a, double loHz, double hiHz, int dec)
+{
+    std::array<double, 12> c {};
+    const double rate = (double) kRate / dec;
+    std::vector<float> m;
+    m.reserve ((size_t) (a.size() / dec + 1));
+    float lp1 = 0.0f, lp2 = 0.0f;
+    const float k = std::exp (-2.0f * 3.14159265f * (float) std::min (hiHz * 1.6, rate * 0.4) / (float) kRate);
+    for (int i = 0; i < a.size(); ++i)
+    {
+        const float x = 0.5f * (a.l[(size_t) i] + a.r[(size_t) i]);
+        lp1 = x + k * (lp1 - x); lp2 = lp1 + k * (lp2 - lp1);
+        if (i % dec == 0) m.push_back (dec > 1 ? lp2 : x);
+    }
+    constexpr int n = 8192;
+    if ((int) m.size() < n) return c;
+    Eigen::FFT<float> fft;
+    std::vector<float> win ((size_t) n), buf ((size_t) n), mag ((size_t) n / 2);
+    for (int i = 0; i < n; ++i) win[(size_t) i] = 0.5f - 0.5f * std::cos (2.0f * 3.14159265f * (float) i / (float) n);
+    std::vector<std::complex<float>> spec;
+    for (int start = 0; start + n <= (int) m.size(); start += n / 4)
+    {
+        for (int i = 0; i < n; ++i) buf[(size_t) i] = m[(size_t) (start + i)] * win[(size_t) i];
+        fft.fwd (spec, buf);
+        float mx = 0.0f;
+        for (int b = 0; b < n / 2; ++b) { mag[(size_t) b] = std::abs (spec[(size_t) b]); if ((double) b * rate / n >= loHz && (double) b * rate / n <= hiHz) mx = std::max (mx, mag[(size_t) b]); }
+        for (int b = 2; b < n / 2 - 1; ++b)
+        {
+            const double hz = (double) b * rate / n;
+            if (hz < loHz || hz > hiHz) continue;
+            const float v = mag[(size_t) b];
+            if (v < 0.1f * mx || v < mag[(size_t) (b - 1)] || v < mag[(size_t) (b + 1)]) continue;   // only the peaks: the notes
+            // where exactly is the peak (parabolic), so a note between two bins goes to the right name
+            const float y0 = mag[(size_t) (b - 1)], y2 = mag[(size_t) (b + 1)];
+            const double den = (double) (y0 - 2.0f * v + y2);   // < 0 at a peak
+            const double d = den < -1.0e-12 ? std::clamp (0.5 * (y0 - y2) / den, -0.5, 0.5) : 0.0;
+            const double f = ((double) b + d) * rate / n;
+            const int pc = (int) (std::lround (12.0 * std::log2 (f / 261.6256)) % 12);
+            c[(size_t) ((pc + 12) % 12)] += std::sqrt (v);
+        }
+    }
+    return c;
+}
+inline std::array<double, 12> bassChroma (const Stereo& a) { return noteChroma (a, 35.0, 260.0, 8); }
 
 inline Analysis analyze (const Stereo& a, bool isLoop, double preferBpm = 0.0)
 {
@@ -206,24 +254,12 @@ inline Analysis analyze (const Stereo& a, bool isLoop, double preferBpm = 0.0)
     an.firstBeat = isLoop ? 0 : (int) std::round (bestPh * hop);
     an.bars = secs * an.bpm / 60.0 / 4.0;
     // key: chroma + Krumhansl profiles
+    const auto notes = noteChroma (a, 70.0, 1100.0, 4);
     double chroma[12] {};
-    for (int f = 0; f < nf; ++f)
-    {
-        const auto& fr = mags[(size_t) f];
-        float mx = 0.0f; for (int k = 4; k < n / 2; ++k) mx = std::max (mx, fr[(size_t) k]);
-        for (int k = 4; k < n / 2 - 1; ++k)
-        {
-            const double hz = (double) k * kRate / n;
-            if (hz < 80.0 || hz > 1200.0) continue;
-            const float v = fr[(size_t) k];
-            if (v < 0.1f * mx || v < fr[(size_t) (k - 1)] || v < fr[(size_t) (k + 1)]) continue;   // only the peaks: the notes
-            const int pc = (int) (std::lround (12.0 * std::log2 (hz / 261.6256)) % 12);
-            chroma[(pc + 12) % 12] += std::sqrt (v);
-        }
-    }
+    for (int i = 0; i < 12; ++i) chroma[i] = notes[(size_t) i];
     static const double major[] = { 6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88 };
     static const double minorP[] = { 6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17 };
-    double bestK = -1e9;
+    double bestK = -1e9, corr[2][12] {};
     for (int mode = 0; mode < 2; ++mode)
         for (int root = 0; root < 12; ++root)
         {
@@ -234,8 +270,28 @@ inline Analysis analyze (const Stereo& a, bool isLoop, double preferBpm = 0.0)
             double num = 0, dx = 0, dp = 0;
             for (int i = 0; i < 12; ++i) { const double x = chroma[(i + root) % 12] - mx, y = p[i] - mp; num += x * y; dx += x * x; dp += y * y; }
             const double r = num / std::sqrt (dx * dp + 1e-12);
+            corr[mode][root] = r;
+            an.keyFit[mode * 12 + root] = r;
             if (r > bestK) { bestK = r; an.key = root; an.minor = mode == 1; }
         }
+    // keys that fit the notes almost as well (Fa majeur / Ré mineur use the same notes, one chord fits several keys):
+    // the bass decides, it sits on the home note most of the time
+    if (an.key >= 0)
+    {
+        const auto bass = bassChroma (a);
+        double bassTotal = 0.0; for (double v : bass) bassTotal += v;
+        if (bassTotal > 0.0)
+        {
+            double bestScore = -1.0;
+            for (int mode = 0; mode < 2; ++mode)
+                for (int root = 0; root < 12; ++root)
+                {
+                    if (corr[mode][root] < bestK - 0.10) continue;
+                    const double score = bass[(size_t) root] / bassTotal + 0.5 * (corr[mode][root] - bestK);
+                    if (score > bestScore + 1.0e-9) { bestScore = score; an.key = root; an.minor = mode == 1; }
+                }
+        }
+    }
     return an;
 }
 
@@ -529,6 +585,86 @@ inline Stereo stretch (const Stereo& in, int outLen, bool seamlessLoop)
 
 // how long N bars last at a tempo, in samples
 inline int barsLength (double bars, double bpm) { return (int) std::round (bars * 4.0 * 60.0 / bpm * kRate); }
+
+//==============================================================================
+// What sample packs write in their file names: "DBM_SSPIV_BEVERLY_HILLS_SAMPLE_86BPM_D-MINOR", "RKU_ARSA_94_piano_loop_Dmin",
+// "BD_80_songstarter_Em", "PSoul_MusicLoop_90_Em_Soul_Organ_01"...
+struct NameTags { double bpm = 0.0; int key = -1; bool minor = false; };
+
+inline NameTags readName (const std::string& name)
+{
+    NameTags t;
+    std::string low (name);
+    for (auto& ch : low) ch = (char) std::tolower ((unsigned char) ch);
+    const auto isSep = [] (char c) { return ! std::isalnum ((unsigned char) c) && c != '#'; };
+    // tempo: a number written next to "bpm" wins; else a lone number between 55 and 200
+    double withBpm = 0.0, lone = 0.0;
+    for (size_t i = 0; i < low.size(); ++i)
+    {
+        if (! std::isdigit ((unsigned char) low[i]) || (i > 0 && std::isdigit ((unsigned char) low[i - 1]))) continue;
+        size_t j = i; while (j < low.size() && (std::isdigit ((unsigned char) low[j]) || low[j] == '.')) ++j;
+        const double v = std::atof (low.substr (i, j - i).c_str());
+        if (v < 55.0 || v > 200.0) continue;
+        const bool before = i >= 3 && low.compare (i - 3, 3, "bpm") == 0;
+        size_t k = j; while (k < low.size() && (low[k] == ' ' || low[k] == '_' || low[k] == '-')) ++k;
+        const bool after = low.compare (k, 3, "bpm") == 0;
+        if (before || after) { if (withBpm == 0.0) withBpm = v; continue; }
+        const bool alone = (i == 0 || isSep (low[i - 1])) && (j >= low.size() || isSep (low[j]));
+        if (alone && lone == 0.0) lone = v;
+    }
+    t.bpm = withBpm > 0.0 ? withBpm : lone;
+    // key: a capital note letter, maybe # or b, then (maybe after - or _) min / minor / m / maj / major
+    static const int base[] = { 9, 11, 0, 2, 4, 5, 7 };   // A B C D E F G
+    for (size_t i = 0; i < name.size(); ++i)
+    {
+        const char c = name[i];
+        if (c < 'A' || c > 'G') continue;
+        if (i > 0 && std::isalpha ((unsigned char) name[i - 1])) continue;
+        int root = base[c - 'A'];
+        size_t j = i + 1;
+        if (j < name.size() && (name[j] == '#' || name[j] == 's')) { if (name[j] == '#' || (j + 1 < name.size() && ! std::isalpha ((unsigned char) name[j + 1]))) { ++root; ++j; } }
+        else if (j < name.size() && name[j] == 'b' && ! (j + 1 < name.size() && std::islower ((unsigned char) name[j + 1]) && name[j + 1] != 'm')) { --root; ++j; }
+        size_t k = j; if (k < name.size() && (name[k] == '-' || name[k] == '_' || name[k] == ' ')) ++k;
+        std::string rest;
+        for (size_t q = k; q < name.size() && std::isalpha ((unsigned char) name[q]); ++q) rest += (char) std::tolower ((unsigned char) name[q]);
+        bool minor = false, ok = false;
+        if (rest == "m" || rest == "min" || rest == "minor" || rest == "mineur" || rest == "moll") { minor = true; ok = true; }
+        else if (rest == "maj" || rest == "major" || rest == "majeur" || rest == "dur") ok = true;
+        else if (j < name.size() && j == k && std::islower ((unsigned char) name[j]) == 0 && ! std::isalpha ((unsigned char) name[j]) && t.bpm > 0.0) ok = true;   // "_C_" next to a tempo
+        else if (j >= name.size() && t.bpm > 0.0) ok = true;
+        if (! ok) continue;
+        t.key = (root + 12) % 12; t.minor = minor;
+        break;
+    }
+    return t;
+}
+
+// A loop from a pack is often N bars of music plus the tail of the last notes (16 bars + 1 bar of reverb...).
+// Returns the bars of music (1, 2, 4, 8, 16, 32, or 3, 6, 12, 24 when exact), 0 if it does not look like a loop.
+inline double loopBars (double fileBars)
+{
+    double best = 0.0;
+    for (double c : { 1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 12.0, 16.0, 24.0, 32.0 })
+    {
+        const bool pow2 = c == 1.0 || c == 2.0 || c == 4.0 || c == 8.0 || c == 16.0 || c == 32.0;
+        const double tail = fileBars - c;
+        if (tail < -0.08) continue;
+        if (! pow2 && std::abs (tail) > 0.08) continue;
+        if (tail > (c <= 4.0 ? 1.05 : 2.05)) continue;   // at most 1 bar of tail (2 for long loops)
+        best = c;
+    }
+    return best;
+}
+
+// The tail (what rings after the loop) is laid back over the start, exactly as when the loop repeats:
+// the result is the loop, seamless, of exactly len samples.
+inline Stereo fold (const Stereo& in, int len)
+{
+    Stereo out; out.resize (len);
+    for (int i = 0; i < std::min (len, in.size()); ++i) { out.l[(size_t) i] = in.l[(size_t) i]; out.r[(size_t) i] = in.r[(size_t) i]; }
+    for (int i = len; i < in.size(); ++i) { out.l[(size_t) (i % len)] += in.l[(size_t) i]; out.r[(size_t) (i % len)] += in.r[(size_t) i]; }
+    return out;
+}
 
 //==============================================================================
 // Cleaning: keep in this stem only what the other stems do not claim (soft mask, squared)

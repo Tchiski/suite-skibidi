@@ -188,8 +188,22 @@ void VocalProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     delaySamples.reset (sr, 0.3);
     delaySamples.setCurrentAndTargetValue ((float) (0.375 * sr));
 
-    reverb.prepare ({ sr, (juce::uint32) maxBlockSize, 2 });
+    reverb.setSampleRate (sr);
+    reverb.setPreDelay (35.0f);   // the words stay clear, the room answers just after
+    reverb.setLowCut (250.0f);
     reverb.reset();
+
+    warmOs = std::make_unique<juce::dsp::Oversampling<float>> (2, 1, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, true);
+    warmOs->initProcessing ((size_t) maxBlockSize);
+    warmHp.set (BiquadCoeffs::make (FilterType::highPass, sr, 70.0, 0.7071));
+    warmHp.reset();
+    duckEnv = 0.0f; duckAvg = 1.0e-4f; duckGainDb = 0.0f;
+    kDuckAtt = onePoleCoef (sr, 5.0); kDuckRel = onePoleCoef (sr, 180.0); kDuckAvg = onePoleCoef (sr, 3000.0); kDuckSmooth = onePoleCoef (sr, 40.0);
+    safety.prepare (sr, juce::jmax (8, (int) std::round (0.0015 * sr)));
+    safety.setCeiling (dbToGain (-1.0f));
+    safety.setRelease (60.0f);
+    setLatencySamples (safety.getLatency() + (int) std::round (warmOs->getLatencyInSamples()));
+    bypassDelay.prepare (getLatencySamples() + 4);
     reverbHp.set (BiquadCoeffs::make (FilterType::highPass, sr, 250.0, 0.7071));
     reverbHp.reset();
 
@@ -239,7 +253,21 @@ void VocalProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
         anSamples = anSamples.load() + n;
     }
     // A / B: the raw voice, untouched
-    if (param ("bypass") > 0.5f) { outputPeakDb = inputPeakDb.load(); return; }
+    if (param ("bypass") > 0.5f)
+    {
+        const float d = (float) getLatencySamples();
+        for (int i = 0; i < n; ++i)
+        {
+            for (int ch = 0; ch < numCh; ++ch)
+            {
+                bypassDelay.write (ch, buffer.getSample (ch, i));
+                buffer.setSample (ch, i, bypassDelay.read (ch, d));
+            }
+            bypassDelay.advance();
+        }
+        outputPeakDb = inputPeakDb.load();
+        return;
+    }
 
     // ---- Autotune (first in the chain, on the raw voice) ----
     autotune.setVoiceRange (tuneRange.load());
@@ -341,15 +369,29 @@ void VocalProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
             x[0] *= g; x[1] *= g;
         }
 
-        if (warmOn && warmth > 0.0f)
-            for (int ch = 0; ch < numCh; ++ch)
-            {
-                const float s = dc.process (ch, saturate (x[ch] * 0.7f, drive, SatMode::tube) / 0.7f);
-                x[ch] += juce::jmin (1.0f, warmth * 2.0f) * (s - x[ch]);
-            }
-
         for (int ch = 0; ch < numCh; ++ch)
             buffer.setSample (ch, i, x[ch]);
+    }
+
+    // Warmth: tube saturation at twice the sample rate (the harmonics of the "s" sounds don't fold back as hiss)
+    {
+        juce::dsp::AudioBlock<float> blk (buffer.getArrayOfWritePointers(), (size_t) numCh, (size_t) n);
+        auto os = warmOs->processSamplesUp (blk);
+        const float wet = warmOn ? juce::jmin (1.0f, warmth * 2.0f) : 0.0f;
+        for (int ch = 0; ch < numCh; ++ch)
+        {
+            auto* d = os.getChannelPointer ((size_t) ch);
+            for (size_t k = 0; k < os.getNumSamples(); ++k)
+            {
+                const float s = dc.process (ch, saturate (d[k] * 0.7f, drive, SatMode::tube) / 0.7f);
+                d[k] += wet * (s - d[k]);
+            }
+        }
+        warmOs->processSamplesDown (blk);
+        if (warmOn && warmth > 0.0f)
+            for (int ch = 0; ch < numCh; ++ch)
+                for (int i = 0; i < n; ++i)
+                    buffer.setSample (ch, i, warmHp.process (ch, buffer.getSample (ch, i)));
     }
     deesserGrDb = minDeess;
     compGrDb = minComp;
@@ -408,8 +450,8 @@ void VocalProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
 
     if (verbMix > 0.0f)
     {
-        juce::dsp::Reverb::Parameters rp;
-        rp.roomSize = 0.5f + 0.48f * param ("verb_size");
+        juce::Reverb::Parameters rp;
+        rp.roomSize = 0.35f + 0.55f * param ("verb_size");
         rp.damping = 0.45f; rp.width = 1.0f; rp.wetLevel = 1.0f; rp.dryLevel = 0.0f;
         reverb.setParameters (rp);
         for (int ch = 0; ch < 2; ++ch)
@@ -419,22 +461,29 @@ void VocalProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
                 const float in = buffer.getSample (src, i) + fxBuffer.getSample (src, i) * 0.5f;
                 reverbBuffer.setSample (ch, i, reverbHp.process (ch, in));
             }
-        auto block = juce::dsp::AudioBlock<float> (reverbBuffer).getSubBlock (0, (size_t) n);
-        juce::dsp::ProcessContextReplacing<float> ctx (block);
-        reverb.process (ctx);
+        reverb.processStereo (reverbBuffer.getWritePointer (0), reverbBuffer.getWritePointer (1), n);
     }
 
     float outPk = 0.0f;
     for (int i = 0; i < n; ++i)
     {
         const float og = outGain.getNextValue();
+        // ducking: while the voice speaks, the echo and the room step back (up to 6 dB), they bloom in the gaps
+        const float v = numCh > 1 ? 0.5f * (std::abs (buffer.getSample (0, i)) + std::abs (buffer.getSample (1, i))) : std::abs (buffer.getSample (0, i));
+        duckEnv = v + (v > duckEnv ? kDuckAtt : kDuckRel) * (duckEnv - v);
+        duckAvg = v * v + kDuckAvg * (duckAvg - v * v);
+        const float over = gainToDb (duckEnv, -100.0f) - (0.5f * powerToDb (duckAvg) - 12.0f);
+        const float targetDb = -6.0f * juce::jlimit (0.0f, 1.0f, over / 12.0f);
+        duckGainDb = targetDb + kDuckSmooth * (duckGainDb - targetDb);
+        const float duck = dbToGain (duckGainDb);
         for (int ch = 0; ch < numCh; ++ch)
         {
-            float y = buffer.getSample (ch, i) + delayMix * fxBuffer.getSample (ch, i);
-            if (verbMix > 0.0f) y += verbMix * reverbBuffer.getSample (numCh == 1 ? 0 : ch, i);
+            float y = buffer.getSample (ch, i) + duck * delayMix * fxBuffer.getSample (ch, i);
+            if (verbMix > 0.0f) y += duck * verbMix * reverbBuffer.getSample (numCh == 1 ? 0 : ch, i);
             buffer.setSample (ch, i, y * og);
         }
     }
+    safety.process (buffer.getArrayOfWritePointers(), numCh, n);
     for (int ch = 0; ch < numCh; ++ch) outPk = juce::jmax (outPk, buffer.getMagnitude (ch, 0, n));
     outputPeakDb = gainToDb (outPk, -100.0f);
     tchk::sanitize (buffer);

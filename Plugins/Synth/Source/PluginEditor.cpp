@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "TchiskibidiVersion.h"
 
 using tchk::LNF;
 namespace snd = tchk::sounds;
@@ -196,7 +197,7 @@ void SynthEditor::paintContent (juce::Graphics& g)
     g.setColour (juce::Colour (0xffffe2cc)); g.setFont (LNF::font (24.0f));
     g.drawText ("MILKY WAY", 290, 16, 300, 28, juce::Justification::centred);
     g.setColour (LNF::textDim); g.setFont (LNF::font (9.0f));
-    g.drawText ("T C H I S K I B I D I", 290, 42, 300, 12, juce::Justification::centred);
+    g.drawText (tchk::headerText(), 290, 42, 300, 12, juce::Justification::centred);
     g.setColour (orange); g.setFont (LNF::font (11.0f));
     g.drawText ("HASARD", 392, 484, 96, 14, juce::Justification::centred);
     g.setColour (LNF::textDim); g.setFont (LNF::font (11.0f));

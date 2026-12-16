@@ -2,6 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_dsp/juce_dsp.h>
+#include "TchiskibidiReverb.h"
 #include <array>
 #include <vector>
 
@@ -83,7 +84,7 @@ private:
                                mixSmoothed, outputGainSmoothed;
 
     // Reverb
-    juce::dsp::Reverb reverb;
+    tchk::Reverb reverb;
 
     juce::AudioBuffer<float> echoBuffer, reverbBuffer;
 

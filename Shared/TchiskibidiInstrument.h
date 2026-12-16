@@ -5,6 +5,7 @@
 // transport, and MIDI / WAV export for drag & drop.
 
 #include <juce_audio_processors/juce_audio_processors.h>
+#include "TchiskibidiReverb.h"
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_audio_basics/juce_audio_basics.h>
 #include "TchiskibidiUI.h"
@@ -327,7 +328,7 @@ public:
     {
         sr = (float) sampleRate;
         tmpL.assign ((size_t) juce::jmax (1, maxBlock), 0.0f); tmpR = tmpL;
-        reverb.setSampleRate (sampleRate);
+        reverb.setSampleRate (sampleRate); reverb.setPreDelay (15.0f); reverb.setLowCut (220.0f);
         for (auto& v : voices) v.kill();
     }
     void noteOn (int midi, float vel, bool glide = false)
@@ -475,7 +476,7 @@ private:
     int chW = 0; float chPh = 0;
     int burst = 0, idle = 0; float limEnv = 0;
     std::array<Voice, numVoices> voices;
-    juce::Reverb reverb;
+    tchk::Reverb reverb;
     std::vector<float> tmpL, tmpR;
     float sr = 44100.0f, lfoPhase = 0;
     juce::uint32 counter = 0;

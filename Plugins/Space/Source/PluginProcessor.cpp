@@ -166,8 +166,8 @@ void TchiskibidiSpaceProcessor::prepareToPlay (double sampleRate, int samplesPer
     init (mixSmoothed, 0.05, mixParam->load());
     init (outputGainSmoothed, 0.05, juce::Decibels::decibelsToGain (outputParam->load()));
 
-    const auto numChannels = (juce::uint32) juce::jlimit (1, 2, getTotalNumOutputChannels());
-    reverb.prepare ({ sampleRate, (juce::uint32) juce::jmax (1, samplesPerBlock), numChannels });
+    reverb.setSampleRate (sampleRate);
+    reverb.setLowCut (200.0f);   // the room never muddies the lows
     reverb.reset();
 
     echoBuffer.setSize (2, juce::jmax (1, samplesPerBlock));
@@ -293,7 +293,7 @@ void TchiskibidiSpaceProcessor::processBlockInternal (juce::AudioBuffer<float>& 
     }
 
     // --- Reverb: fed with the dry signal + the echoes ---
-    juce::dsp::Reverb::Parameters reverbParams;
+    juce::Reverb::Parameters reverbParams;
     reverbParams.roomSize = sizeParam->load();
     reverbParams.damping = dampingParam->load();
     reverbParams.width = widthParam->load();
@@ -301,6 +301,7 @@ void TchiskibidiSpaceProcessor::processBlockInternal (juce::AudioBuffer<float>& 
     reverbParams.dryLevel = 0.0f;
     reverbParams.freezeMode = 0.0f;
     reverb.setParameters (reverbParams);
+    reverb.setPreDelay (8.0f + 40.0f * reverbParams.roomSize);   // bigger room: the first reflections come later
 
     for (int ch = 0; ch < numChannels; ++ch)
     {
@@ -308,11 +309,8 @@ void TchiskibidiSpaceProcessor::processBlockInternal (juce::AudioBuffer<float>& 
         reverbBuffer.addFrom (ch, 0, echoBuffer, ch, 0, numSamples);
     }
 
-    auto reverbBlock = juce::dsp::AudioBlock<float> (reverbBuffer)
-                           .getSubsetChannelBlock (0, (size_t) numChannels)
-                           .getSubBlock (0, (size_t) numSamples);
-    juce::dsp::ProcessContextReplacing<float> reverbContext (reverbBlock);
-    reverb.process (reverbContext);
+    if (numChannels == 2) reverb.processStereo (reverbBuffer.getWritePointer (0), reverbBuffer.getWritePointer (1), numSamples);
+    else reverb.processMono (reverbBuffer.getWritePointer (0), numSamples);
 
     // --- Final mix ---
     for (int i = 0; i < numSamples; ++i)

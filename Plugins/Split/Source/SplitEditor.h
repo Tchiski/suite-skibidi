@@ -4,6 +4,7 @@
 // Redraws only what moves (the progress bar, the playhead), and only while something happens.
 
 #include <juce_gui_basics/juce_gui_basics.h>
+#include "TchiskibidiVersion.h"
 #include "SplitProcessor.h"
 
 namespace split
@@ -228,27 +229,10 @@ public:
             b.setBounds (158 + k * 34, 172, 30, 24);
             view.addAndMakeVisible (b);
         }
-        // the tempo the results come out at
-        for (int k = 0; k < 2; ++k)
-        {
-            auto& b = outBtns[(size_t) k];
-            b.painter = [this, k] (juce::Graphics& g, juce::Rectangle<float> r, bool, bool over, bool)
-            {
-                const bool prodKnown = proc.sessionBpm() > 30.0;
-                const bool on = k == 0 ? proc.outAtProd() : ! proc.outAtProd();
-                const auto label = k == 0 ? (prodKnown ? u8 ("AU TEMPO DE TA PROD · ") + num (proc.sessionBpm()) + " BPM" : u8 ("AU TEMPO DE TA PROD (lance Ableton)"))
-                                          : u8 ("AU TEMPO DU SAMPLE · ") + num (proc.bpm()) + " BPM";
-                chip (g, r, label, on, over, lime, 10.5f);
-            };
-            b.onClick = [this, k] { setParam ("out", (float) k); for (auto& o : outBtns) o.repaint(); };
-            b.setTooltip (k == 0 ? u8 ("Les pistes sortent déjà mises au tempo de ton projet (le son ne change pas de hauteur) et durent un nombre de mesures entier : glisse-les, elles tombent pile sur la grille d'Ableton.")
-                                 : u8 ("Les pistes gardent le tempo d'origine du sample. Dans Ableton, laisse le Warp activé et vérifie que le tempo du clip est bien celui du sample."));
-            b.setBounds (k == 0 ? 444 : 744, 190, k == 0 ? 296 : 230, 24);
-            view.addAndMakeVisible (b);
-        }
         keyBtn.painter = [this] (juce::Graphics& g, juce::Rectangle<float> r, bool, bool over, bool)
         {
-            chip (g, r, u8 ("TONALITÉ : ") + SplitProcessor::keyName (proc.keyRoot(), proc.keyMinor()) + u8 (" ▾"), false, over, cyan, 10.5f);
+            chip (g, r, u8 ("TONALITÉ : ") + SplitProcessor::keyName (proc.keyRoot(), proc.keyMinor())
+                        + (proc.keyFrom() == 2 ? u8 (" (nom du fichier)") : proc.keyFrom() == 1 ? juce::String() : u8 (" (à l'écoute)")) + u8 (" ▾"), false, over, cyan, 10.5f);
         };
         keyBtn.onClick = [this] { showKeys(); };
         keyBtn.setTooltip (u8 ("TONALITÉ : trouvée à l'écoute. Clique pour la changer si ce n'est pas la bonne (elle est écrite dans le nom des fichiers)."));
@@ -261,7 +245,7 @@ public:
             auto& b = modeBtns[(size_t) k];
             b.painter = [this, k] (juce::Graphics& g, juce::Rectangle<float> r, bool, bool over, bool) { chip (g, r, u8 (modeNames[k]), (int) proc.param ("mode") == k, over, cyan); };
             b.onClick = [this, k] { setParam ("mode", (float) k); refreshOptions(); };
-            b.setTooltip (k == 0 ? u8 ("Les instruments joués ensemble (batterie, basse, voix…) ressortent chacun en boucle séparée, de la même longueur.")
+            b.setTooltip (k == 0 ? u8 ("Les instruments joués ensemble (batterie, basse, voix…) ressortent chacun en boucle séparée, au tempo de ta prod.")
                                  : u8 ("Ton sample contient plusieurs boucles l'une après l'autre : chacune ressort dans son propre fichier, coupée sur la mesure."));
             b.setBounds (30 + k * 212, 286, 206, 36);
             view.addAndMakeVisible (b);
@@ -336,7 +320,7 @@ public:
             g.setColour (laneViewsCache.empty() ? muted : soft); g.setFont (font (13.0f));
             g.drawText (u8 ("⠿ TOUTES LES PISTES DANS ABLETON"), r.withTrimmedBottom (r.getHeight() * 0.4f), juce::Justification::centredBottom, false);
             g.setColour (muted); g.setFont (font (10.0f, false));
-            g.drawText (u8 ("une piste par fichier, même longueur, prêtes à boucler (maintiens Cmd en lâchant)"), r.withTrimmedTop (r.getHeight() * 0.62f), juce::Justification::centredTop, false);
+            g.drawText (u8 ("une piste par fichier, au tempo de ta prod, prêtes à boucler (maintiens Cmd en lâchant)"), r.withTrimmedTop (r.getHeight() * 0.62f), juce::Justification::centredTop, false);
         };
         allChip.files = [this]
         {
@@ -379,7 +363,7 @@ private:
     juce::Component view;
     Layer bg, source, status;
     ui::PaintButton chooseBtn, changeBtn, cutBtn, play, folderBtn, keyBtn;
-    std::array<ui::PaintButton, 2> tempoBtns, outBtns;
+    std::array<ui::PaintButton, 2> tempoBtns;
     juce::Label bpmBox;
     int shownInfo = -1, shownOut = -1; bool infoBusy = false;
     std::array<ui::PaintButton, 2> modeBtns;
@@ -412,7 +396,6 @@ private:
         const bool can = has && ! proc.busy();
         bpmBox.setVisible (has); keyBtn.setVisible (has);
         for (auto& b : tempoBtns) { b.setVisible (has); b.setEnabled (can); b.repaint(); }
-        for (auto& b : outBtns) { b.setVisible (has); b.repaint(); }
         bpmBox.setEditable (can, can, false);
         const double v = proc.bpm();
         if (! bpmBox.isBeingEdited()) bpmBox.setText (v > 0.0 ? num (v) : juce::String ("?"), juce::dontSendNotification);
@@ -490,7 +473,7 @@ private:
             g.drawFittedText ("TCHISKI SPLIT", juce::Rectangle<int> (23, 15, 226, 40), juce::Justification::centred, 1, 0.8f);
         }
         g.setColour (muted); g.setFont (font (11.5f));
-        g.drawText (u8 ("dépose une boucle (ou un sample), récupère chaque instrument en boucle séparée, à la même longueur · tout se passe sur ton Mac"), juce::Rectangle<int> (24, 64, 1050, 16), juce::Justification::centredLeft, false);
+        g.drawText (u8 ("dépose une boucle (ou un sample), récupère chaque instrument en boucle séparée, déjà au tempo de ta prod · tout se passe sur ton Mac · v") + TCHISKIBIDI_VERSION, juce::Rectangle<int> (24, 64, 1050, 16), juce::Justification::centredLeft, false);
         auto section = [&] (int y, const char* t) { g.setColour (muted); g.setFont (font (10.0f)); g.drawText (u8 (t), juce::Rectangle<int> (30, y, 400, 14), juce::Justification::centredLeft, false); };
         section (96, "1 · LA BOUCLE");
         section (240, "2 · COMMENT DÉCOUPER");
@@ -503,7 +486,7 @@ private:
         g.drawText (loops ? u8 ("OÙ COUPER ?") : u8 ("EN COMBIEN ?"), juce::Rectangle<int> (476, 266, 300, 14), juce::Justification::centredLeft, false);
         g.setFont (font (10.5f, false));
         if (! loops)
-            g.drawFittedText (u8 ("Chaque instrument ressort en boucle séparée, exactement de la même longueur que la boucle de départ."),
+            g.drawFittedText (u8 ("Chaque instrument ressort en boucle séparée, au tempo de ta prod, en mesures entières."),
                               juce::Rectangle<int> (748, 270, 144, 56), juce::Justification::centredLeft, 4, 0.9f);
         g.setColour (deep); g.fillRoundedRectangle (14, 368, 1072, 308, 18);
         g.setColour (juce::Colours::white.withAlpha (0.14f)); g.drawRoundedRectangle (14, 368, 1072, 308, 18, 2.0f);
@@ -542,15 +525,27 @@ private:
         g.setColour (muted); g.setFont (font (10.5f, false));
         g.drawFittedText (proc.sourceInfo(), juce::Rectangle<int> (76, 30, 246, 16), juce::Justification::centredLeft, 1, 0.8f);
         g.setFont (font (9.0f));
-        g.setColour (proc.bpmWasTyped() ? lime : muted);
-        g.drawText (proc.bpmWasTyped() ? u8 ("TEMPO DU SAMPLE (corrigé) :") : u8 ("TEMPO DU SAMPLE (trouvé à l'écoute) :"),
-                    juce::Rectangle<int> (76, 44, 250, 12), juce::Justification::centredLeft, false);
-        g.setColour (muted); g.setFont (font (9.5f));
-        g.drawText (u8 ("LES PISTES SORTENT :"), juce::Rectangle<int> (430, 62, 300, 12), juce::Justification::centredLeft, false);
-        g.setColour (muted.withAlpha (0.8f));
-        g.drawText (proc.outAtProd() ? u8 ("déjà mises au tempo (le son ne change pas de hauteur), en mesures entières : pile sur la grille d'Ableton")
-                                     : u8 ("au tempo d'origine : dans Ableton, laisse le Warp activé"),
-                    juce::Rectangle<int> (540, 62, 516, 12), juce::Justification::centredLeft, false);
+        const int tf = proc.tempoFrom();
+        g.setColour (tf == 0 ? muted : lime);
+        g.drawText (tf == 1 ? u8 ("TEMPO DU SAMPLE (corrigé) :") : tf == 2 ? u8 ("TEMPO DU SAMPLE (lu dans le nom du fichier) :") : u8 ("TEMPO DU SAMPLE (trouvé à l'écoute) :"),
+                    juce::Rectangle<int> (76, 44, 270, 12), juce::Justification::centredLeft, false);
+        // what comes out: always the same rule, written plainly
+        {
+            const double bars = proc.loopBarsNow();
+            const bool prod = proc.outAtProd();
+            g.setColour (muted); g.setFont (font (9.5f));
+            g.drawText (u8 ("LES PISTES SORTENT :"), juce::Rectangle<int> (430, 62, 300, 12), juce::Justification::centredLeft, false);
+            const juce::Rectangle<float> badge (430.0f, 76.0f, 626.0f, 20.0f);
+            g.setColour (lime.withAlpha (prod ? 1.0f : 0.5f)); g.fillRoundedRectangle (badge, 10.0f);
+            g.setColour (ink); g.setFont (font (10.5f));
+            const juce::String what = (prod ? u8 ("AU TEMPO DE TA PROD · ") + num (proc.sessionBpm()) + " BPM"
+                                            : u8 ("AU TEMPO DU SAMPLE · ") + num (proc.bpm()) + u8 (" BPM (lance la lecture dans Ableton pour avoir le tempo de ta prod)"))
+                                    + (bars > 0.0 ? u8 (" · BOUCLES DE ") + num (bars) + (bars > 1.0 ? " MESURES" : " MESURE") : juce::String());
+            g.drawFittedText (what, badge.toNearestInt().reduced (10, 0), juce::Justification::centred, 1, 0.7f);
+            g.setColour (muted.withAlpha (0.85f)); g.setFont (font (9.0f, false));
+            g.drawFittedText (u8 ("Glisse-les dans Ableton à la mesure du sample : elles tombent pile sur la grille. Si une piste n'est pas calée, coupe son Warp : elle est déjà au bon tempo."),
+                              juce::Rectangle<int> (430, 97, 626, 12), juce::Justification::centredLeft, 1, 0.7f);
+        }
         const juce::Rectangle<float> wr (430, 8, 626, 50);
         drawWave (g, wr, srcPeaks, text.withAlpha (0.85f));
         if (proc.param ("play") > 0.5f && shownPos >= 0.0)
@@ -600,7 +595,7 @@ private:
             folderBtn.setVisible (proc.outputFolder().isDirectory());
         }
         const int outKey = (int) std::round (proc.sessionBpm() * 100.0) * 2 + (proc.outAtProd() ? 1 : 0);
-        if (outKey != shownOut) { shownOut = outKey; for (auto& b : outBtns) b.repaint(); }
+        if (outKey != shownOut) { shownOut = outKey; source.repaint(); }
         const int ig = proc.infoGen.load();
         if (ig != shownInfo || busy != infoBusy) { shownInfo = ig; infoBusy = busy; refreshInfo(); }
         const int mode = (int) proc.param ("mode");

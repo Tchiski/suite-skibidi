@@ -4,6 +4,7 @@
 // Punch, Chaleur, Largeur, and the EQ drawn as a rainbow over what comes out.
 
 #include "PluginProcessor.h"
+#include "TchiskibidiVersion.h"
 #include "TchiskibidiSimple.h"
 
 class PrismePage : public tchk::SimplePage
@@ -144,7 +145,7 @@ private:
         using tchk::LNF;
         namespace sh = tchk::shapes;
         const juce::Colour dim (0xffb8b8d8), silver (0xffd8d8f0), panelTop (0xff262640), panelBottom (0xff0c0c18);
-        g.setColour (dim); g.setFont (LNF::font (10.0f)); g.drawText ("T C H I S K I B I D I", 28, 20, 260, 12, juce::Justification::centredLeft);
+        g.setColour (dim); g.setFont (LNF::font (10.0f)); g.drawText (tchk::headerText(), 28, 20, 260, 12, juce::Justification::centredLeft);
         {
             juce::GlyphArrangement ga; ga.addLineOfText (LNF::font (30.0f), "PRISME", 26.0f, 62.0f);
             juce::Path tp; ga.createPath (tp);

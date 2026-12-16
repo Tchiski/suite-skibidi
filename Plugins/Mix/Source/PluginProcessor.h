@@ -62,6 +62,9 @@ private:
     std::array<tchk::StereoBiquad, numGeqBands> geq;
     std::array<float, numGeqBands> lastGeq {};
     tchk::Compressor comp;
+    // the compressor listens without the deep lows (a kick or an 808 doesn't pump everything),
+    // and its make-up gain keeps the loudness where it was: you judge the sound, not the volume
+    float scLp[2] {}, kScLp = 0.0f, matchIn = 1.0e-6f, matchOut = 1.0e-6f, kMatch = 0.0f, makeupDb = 0.0f;
     float fastAttEnv = 0, slowAttEnv = 0, fastRelEnv = 0, slowRelEnv = 0;
     float kFastAtt = 0, kSlowAtt = 0, kRel = 0, kFastRel = 0, kSlowRel = 0, kRelAtt = 0;
     tchk::StereoBiquad exciterHp;

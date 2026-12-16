@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "TchiskibidiVersion.h"
 
 using tchk::LNF;
 namespace music = tchk::music;
@@ -183,7 +184,7 @@ void AccordsEditor::paintContent (juce::Graphics& g)
     tag ("SON", { 330, 318 + OY, 160, 16 }, LNF::textDim);
     // the name, engraved under the crystal, top left
     g.setColour (juce::Colour (0xffffe9a0)); g.setFont (LNF::font (10.0f));
-    g.drawText ("T C H I S K I B I D I", 58, 98, 200, 12, juce::Justification::centredLeft);
+    g.drawText (tchk::headerText(), 58, 98, 240, 12, juce::Justification::centredLeft);
     g.setColour (gold); g.setFont (LNF::font (26.0f));
     g.drawText ("SUPERNOVA", 56, 106, 240, 24, juce::Justification::centredLeft);
     // pearl band labels

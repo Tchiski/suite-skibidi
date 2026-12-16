@@ -111,6 +111,8 @@ void MixProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     for (auto& f : geq) f.reset();
     lastGeq.fill (-12345.0f);
     comp.reset();
+    scLp[0] = scLp[1] = 0.0f; kScLp = std::exp (-juce::MathConstants<float>::twoPi * 90.0f / (float) sr);
+    matchIn = matchOut = 1.0e-6f; kMatch = onePoleCoef (sr, 1200.0); makeupDb = 0.0f;
     fastAttEnv = slowAttEnv = fastRelEnv = slowRelEnv = 0.0f;
     kFastAtt = onePoleCoef (sr, 0.5); kSlowAtt = onePoleCoef (sr, 25.0); kRel = onePoleCoef (sr, 120.0);
     kRelAtt = onePoleCoef (sr, 0.5); kFastRel = onePoleCoef (sr, 25.0); kSlowRel = onePoleCoef (sr, 350.0);
@@ -196,7 +198,6 @@ void MixProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
     comp.ratio = param ("ratio");
     comp.kneeDb = 6.0f;
     comp.setTimes (sr, param ("attack"), param ("release"));
-    const float makeupDb = -comp.thresholdDb * (1.0f - 1.0f / comp.ratio) * 0.5f;
     compMix.setTargetValue (compOn ? param ("comp_mix") : 0.0f);
 
     const bool transOn = param ("trans_on") > 0.5f;
@@ -230,13 +231,25 @@ void MixProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
         const float level = juce::jmax (std::abs (x[0]), std::abs (x[1]));
         detPeak = juce::jmax (detPeak, level);
 
-        // Compressor (parallel mix + auto makeup)
+        // Compressor (parallel mix + level-matched make-up)
         const float cm = compMix.getNextValue();
         if (cm > 0.0001f)
         {
-            const float gr = comp.process (gainToDb (level));
+            float sc = 0.0f;
+            for (int ch = 0; ch < numCh; ++ch)
+            {
+                scLp[ch] = x[ch] + kScLp * (scLp[ch] - x[ch]);
+                sc = juce::jmax (sc, std::abs (x[ch] - scLp[ch]));
+            }
+            const float gr = comp.process (gainToDb (sc));
             minGr = juce::jmin (minGr, gr);
-            const float g = dbToGain (gr + makeupDb);
+            const float g0 = dbToGain (gr);
+            const float p = 0.5f * (x[0] * x[0] + x[1] * x[1]);
+            matchIn = p + kMatch * (matchIn - p);
+            matchOut = p * g0 * g0 + kMatch * (matchOut - p * g0 * g0);
+            if (matchIn > 1.0e-7f)
+                makeupDb = juce::jlimit (0.0f, 18.0f, 10.0f * std::log10 (matchIn / juce::jmax (1.0e-9f, matchOut)));
+            const float g = g0 * dbToGain (makeupDb);
             for (int ch = 0; ch < numCh; ++ch)
                 x[ch] = x[ch] * (1.0f - cm) + x[ch] * g * cm;
         }

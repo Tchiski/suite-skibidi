@@ -12,6 +12,7 @@
 // animation stops when "Animations" is switched off.
 
 #include <juce_audio_processors/juce_audio_processors.h>
+#include "TchiskibidiVersion.h"
 #include "TchiskibidiLookAndFeel.h"
 
 // French text with accents in UTF-8 source files
@@ -544,7 +545,7 @@ public:
         auto r = card.reduced (22.0f, 16.0f);
         g.setColour (juce::Colour (0xffa898c4));
         g.setFont (juce::Font (juce::FontOptions (11.0f, juce::Font::bold)));
-        g.drawText ("T C H I S K I B I D I   " + title.toUpperCase(), r.removeFromTop (14.0f), juce::Justification::centredLeft);
+        g.drawText (juce::String (tchk::headerText()) + "   " + title.toUpperCase(), r.removeFromTop (14.0f), juce::Justification::centredLeft);
         g.setColour (juce::Colour (0xfff4ecff));
         g.setFont (juce::Font (juce::FontOptions (22.0f, juce::Font::bold)));
         g.drawText (TK_FR ("RÉGLAGES"), r.removeFromTop (30.0f), juce::Justification::centredLeft);
