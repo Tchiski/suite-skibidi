@@ -536,11 +536,11 @@ inline std::vector<Stereo> separate (const demucscpp::demucs_model& model, const
 //==============================================================================
 // Time-stretch (Signalsmith Stretch, MIT): changes the tempo without changing the pitch.
 // outLen = the exact length wanted. A loop is wrapped first so that it still loops without a click.
-inline Stereo stretch (const Stereo& in, int outLen, bool seamlessLoop)
+inline Stereo stretch (const Stereo& in, int outLen, bool seamlessLoop, int semitones = 0)
 {
     const int L = in.size();
     if (L < 64 || outLen < 64) return in;
-    if (std::abs (outLen - L) <= 1) { Stereo s = in; s.l.resize ((size_t) outLen, 0.0f); s.r.resize ((size_t) outLen, 0.0f); return s; }
+    if (semitones == 0 && std::abs (outLen - L) <= 1) { Stereo s = in; s.l.resize ((size_t) outLen, 0.0f); s.r.resize ((size_t) outLen, 0.0f); return s; }
     const double ratio = (double) outLen / (double) L;
     const int C = seamlessLoop ? std::min (L, (int) (1.5 * kRate)) : 0;   // context taken from the other end of the loop
     const int inLen = L + 2 * C;
@@ -556,6 +556,8 @@ inline Stereo stretch (const Stereo& in, int outLen, bool seamlessLoop)
     std::vector<float> ol ((size_t) total), orr ((size_t) total);
     signalsmith::stretch::SignalsmithStretch<float> st (42);
     st.presetDefault (2, (float) kRate);
+    // to the key of the prod; above ~8 kHz the timbre is kept (voices don't sound like chipmunks)
+    if (semitones != 0) st.setTransposeSemitones ((float) semitones, 8000.0f / (float) kRate);
     float* ins[2] = { il.data(), ir.data() };
     float* outs[2] = { ol.data(), orr.data() };
     if (! st.exact (ins, inLen, outs, total))

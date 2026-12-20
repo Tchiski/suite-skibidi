@@ -222,6 +222,8 @@ Mets TCHISKI SPLIT sur n'importe quelle piste (c'est un effet : le son de la pis
      S'il est écrit dans le nom du fichier (« …_86BPM_… », « …_94_… »), il est lu directement ; sinon il est trouvé à l'écoute.
      S'il se trompe, tape le bon chiffre ou clique **÷2** / **×2**.
    - Il trouve aussi la **tonalité** (menu pour la changer) et la longueur de la boucle.
+   - **TA PROD** : si ta prod est dans une autre tonalité (Splice a changé la hauteur du sample, par exemple),
+     choisis-la ici (ou « Celle de Supernova ») : les pistes sortent transposées dans la tonalité de ta prod.
      Beaucoup de boucles de packs font 16 mesures + 1 mesure où les dernières notes résonnent : SPLIT le voit.
 2. **Que veux-tu séparer ?**
    - **Les instruments empilés** : chaque instrument ressort en boucle séparée.

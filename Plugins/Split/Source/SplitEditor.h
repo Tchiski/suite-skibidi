@@ -231,13 +231,21 @@ public:
         }
         keyBtn.painter = [this] (juce::Graphics& g, juce::Rectangle<float> r, bool, bool over, bool)
         {
-            chip (g, r, u8 ("TONALITÉ : ") + SplitProcessor::keyName (proc.keyRoot(), proc.keyMinor())
-                        + (proc.keyFrom() == 2 ? u8 (" (nom du fichier)") : proc.keyFrom() == 1 ? juce::String() : u8 (" (à l'écoute)")) + u8 (" ▾"), false, over, cyan, 10.5f);
+            chip (g, r, u8 ("SAMPLE : ") + SplitProcessor::keyName (proc.keyRoot(), proc.keyMinor()) + u8 (" ▾"), false, over, cyan, 10.0f);
         };
         keyBtn.onClick = [this] { showKeys(); };
-        keyBtn.setTooltip (u8 ("TONALITÉ : trouvée à l'écoute. Clique pour la changer si ce n'est pas la bonne (elle est écrite dans le nom des fichiers)."));
-        keyBtn.setBounds (90, 200, 240, 22);
+        keyBtn.setTooltip (u8 ("La tonalité du sample (lue dans le nom du fichier ou trouvée à l'écoute). Clique pour la corriger si ce n'est pas la bonne."));
+        keyBtn.setBounds (24, 200, 196, 22);
         view.addAndMakeVisible (keyBtn);
+        prodBtn.painter = [this] (juce::Graphics& g, juce::Rectangle<float> r, bool, bool over, bool)
+        {
+            const int k = proc.prodKeyIndex();
+            chip (g, r, u8 ("TA PROD : ") + (k > 0 ? SplitProcessor::keyName (proc.outKeyRoot(), proc.outKeyMinor()) : u8 ("pareil")) + u8 (" ▾"), k > 0, over, lime, 10.0f);
+        };
+        prodBtn.onClick = [this] { showProdKeys(); };
+        prodBtn.setTooltip (u8 ("La tonalité de ta prod. Si Splice (ou toi) a changé la hauteur du sample dans ta prod, choisis-la ici : les pistes sortent transposées dans cette tonalité."));
+        prodBtn.setBounds (226, 200, 196, 22);
+        view.addAndMakeVisible (prodBtn);
 
         static const char* modeNames[] = { "LES INSTRUMENTS EMPILÉS", "LES BOUCLES À LA SUITE" };
         for (int k = 0; k < 2; ++k)
@@ -362,7 +370,7 @@ private:
     SplitProcessor& proc;
     juce::Component view;
     Layer bg, source, status;
-    ui::PaintButton chooseBtn, changeBtn, cutBtn, play, folderBtn, keyBtn;
+    ui::PaintButton chooseBtn, changeBtn, cutBtn, play, folderBtn, keyBtn, prodBtn;
     std::array<ui::PaintButton, 2> tempoBtns;
     juce::Label bpmBox;
     int shownInfo = -1, shownOut = -1; bool infoBusy = false;
@@ -394,7 +402,7 @@ private:
     {
         const bool has = proc.state.load() != SplitProcessor::Empty && shownName.isNotEmpty();
         const bool can = has && ! proc.busy();
-        bpmBox.setVisible (has); keyBtn.setVisible (has);
+        bpmBox.setVisible (has); keyBtn.setVisible (has); prodBtn.setVisible (has); prodBtn.repaint();
         for (auto& b : tempoBtns) { b.setVisible (has); b.setEnabled (can); b.repaint(); }
         bpmBox.setEditable (can, can, false);
         const double v = proc.bpm();
@@ -417,6 +425,29 @@ private:
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&keyBtn), [safe] (int r)
         {
             if (safe != nullptr && r > 0) safe->proc.setKey ((r - 1) % 12, r > 12);
+        });
+    }
+
+    void showProdKeys()
+    {
+        juce::PopupMenu m;
+        m.addSectionHeader (u8 ("LA TONALITÉ DE TA PROD"));
+        const int cur = proc.prodKeyIndex();
+        m.addItem (100, u8 ("Comme le sample (pas de changement)"), true, cur == 0);
+        if (const int sn = SplitProcessor::supernovaKeyIndex(); sn > 0)
+            m.addItem (200 + sn, u8 ("Celle de Supernova : ") + SplitProcessor::keyName ((sn - 1) % 12, sn > 12), true, false);
+        for (int minor = 0; minor < 2; ++minor)
+        {
+            juce::PopupMenu sub;
+            for (int r = 0; r < 12; ++r) sub.addItem (1 + r + minor * 12, SplitProcessor::keyName (r, minor == 1), true, cur == 1 + r + minor * 12);
+            m.addSubMenu (minor ? "Mineur" : "Majeur", sub);
+        }
+        juce::Component::SafePointer<SplitEditor> safe (this);
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&prodBtn), [safe] (int r)
+        {
+            if (safe == nullptr || r <= 0) return;
+            safe->proc.setProdKey (r == 100 ? 0 : r > 200 ? r - 200 : r);
+            safe->prodBtn.repaint(); safe->source.repaint();
         });
     }
 
@@ -540,7 +571,10 @@ private:
             g.setColour (ink); g.setFont (font (10.5f));
             const juce::String what = (prod ? u8 ("AU TEMPO DE TA PROD · ") + num (proc.sessionBpm()) + " BPM"
                                             : u8 ("AU TEMPO DU SAMPLE · ") + num (proc.bpm()) + u8 (" BPM (lance la lecture dans Ableton pour avoir le tempo de ta prod)"))
-                                    + (bars > 0.0 ? u8 (" · BOUCLES DE ") + num (bars) + (bars > 1.0 ? " MESURES" : " MESURE") : juce::String());
+                                    + (bars > 0.0 ? u8 (" · BOUCLES DE ") + num (bars) + (bars > 1.0 ? " MESURES" : " MESURE") : juce::String())
+                                    + (proc.prodKeyIndex() > 0 ? u8 (" · EN ") + SplitProcessor::keyName (proc.outKeyRoot(), proc.outKeyMinor()).toUpperCase()
+                                                                 + (proc.transposeSemis() != 0 ? " (" + juce::String (proc.transposeSemis() > 0 ? "+" : "") + juce::String (proc.transposeSemis()) + (std::abs (proc.transposeSemis()) > 1 ? u8 (" demi-tons)") : u8 (" demi-ton)")) : juce::String())
+                                                               : juce::String());
             g.drawFittedText (what, badge.toNearestInt().reduced (10, 0), juce::Justification::centred, 1, 0.7f);
             g.setColour (muted.withAlpha (0.85f)); g.setFont (font (9.0f, false));
             g.drawFittedText (u8 ("Glisse-les dans Ableton à la mesure du sample : elles tombent pile sur la grille. Si une piste n'est pas calée, coupe son Warp : elle est déjà au bon tempo."),
