@@ -167,10 +167,69 @@ private:
 };
 
 //==============================================================================
+// CHOP: drag on the waveform to keep only some bars (snapped to the bars), click to move the piece, double-click = everything
+struct ChopArea : public juce::Component, public juce::SettableTooltipClient
+{
+    explicit ChopArea (SplitProcessor& p) : proc (p)
+    {
+        setTooltip (juce::String::fromUTF8 ("Glisse sur le son pour ne garder que quelques mesures (ça se cale sur les mesures). Clique pour déplacer le morceau gardé, double-clique pour tout reprendre."));
+        setMouseCursor (juce::MouseCursor::IBeamCursor);
+    }
+    double toSample (float x) const { return juce::jlimit (0.0, 1.0, (double) x / juce::jmax (1, getWidth())) * proc.sourceLength(); }
+    float toX (double smp) const { const int n = juce::jmax (1, proc.sourceLength()); return (float) (smp / n * getWidth()); }
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        if (proc.busy() || proc.sourceLength() == 0) return;
+        anchor = proc.snapToBar (toSample (e.position.x));
+        moved = false;
+    }
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (proc.busy() || proc.sourceLength() == 0 || e.getDistanceFromDragStart() < 4) return;
+        moved = true;
+        int b = proc.snapToBar (toSample (e.position.x));
+        const int bar = (int) std::round (proc.barSamples());
+        if (std::abs (b - anchor) < bar) b = b >= anchor ? anchor + bar : anchor - bar;
+        proc.setSelection (std::min (anchor, b), std::max (anchor, b));
+        repaint();
+    }
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        if (moved || proc.busy() || proc.sourceLength() == 0 || e.getNumberOfClicks() > 1) return;
+        // a click: the kept piece starts here (same length), or 4 bars from here
+        const int len = proc.hasSelection() ? proc.selectionEnd() - proc.selectionStart() : (int) std::round (4.0 * proc.barSamples());
+        proc.setSelection (anchor, anchor + len);
+        repaint();
+    }
+    void mouseDoubleClick (const juce::MouseEvent&) override { if (! proc.busy()) { proc.clearSelection(); repaint(); } }
+    void paint (juce::Graphics& g) override
+    {
+        if (proc.sourceLength() == 0) return;
+        const auto r = getLocalBounds().toFloat();
+        // the bars, faintly
+        const double bar = proc.barSamples();
+        if (bar > 0.0 && toX (bar) - toX (0) > 5.0f)
+        {
+            g.setColour (juce::Colours::white.withAlpha (0.10f));
+            for (double x = proc.snapToBar (0.0); x < proc.sourceLength(); x += bar) g.drawVerticalLine ((int) toX (x), r.getY(), r.getBottom());
+        }
+        if (! proc.hasSelection()) return;
+        const float a = toX (proc.selectionStart()), b = toX (proc.selectionEnd());
+        g.setColour (juce::Colour (0xcc120a20));
+        g.fillRect (r.withRight (a)); g.fillRect (r.withLeft (b));
+        g.setColour (ui::lime); g.drawRect (juce::Rectangle<float> (a, r.getY(), b - a, r.getHeight()), 2.0f);
+        g.setColour (ui::lime); g.setFont (ui::font (10.0f));
+        const double n = proc.selectionBars();
+        g.drawText (num (n) + (n > 1.0 ? " mesures" : " mesure"), juce::Rectangle<float> (a + 4, r.getY() + 2, juce::jmax (60.0f, b - a - 8), 12), juce::Justification::topLeft, false);
+    }
+    SplitProcessor& proc;
+    int anchor = 0; bool moved = false;
+};
+
 class SplitEditor : public juce::AudioProcessorEditor, public juce::FileDragAndDropTarget, private juce::Timer
 {
 public:
-    explicit SplitEditor (SplitProcessor& p) : juce::AudioProcessorEditor (p), proc (p)
+    explicit SplitEditor (SplitProcessor& p) : juce::AudioProcessorEditor (p), proc (p), chop (p)
     {
         using namespace ui;
         addAndMakeVisible (view);
@@ -247,6 +306,30 @@ public:
         prodBtn.setBounds (226, 200, 196, 22);
         view.addAndMakeVisible (prodBtn);
 
+        // CHOP: keep only a few bars of the sample
+        chop.setBounds (14 + 430, 116 + 6, 626, 34);
+        view.addAndMakeVisible (chop);
+        {
+            static const char* labels[] = { "TOUT", "1", "2", "4", "8", "16" };
+            int x = 14 + 430 + 58;
+            for (int k = 0; k < 6; ++k)
+            {
+                auto& b = chopBtns[(size_t) k];
+                const juce::String t = k == 0 ? juce::String ("TOUT") : juce::String (labels[k]) + (k == 1 ? " MESURE" : " MESURES");
+                b.painter = [this, k, t] (juce::Graphics& g, juce::Rectangle<float> r, bool, bool over, bool)
+                {
+                    const bool on = k == 0 ? ! proc.hasSelection() : proc.hasSelection() && (int) proc.selectionBars() == juce::String (labels[k]).getIntValue();
+                    chip (g, r, t, on, over, lime, 9.0f);
+                };
+                b.onClick = [this, k] { if (proc.busy()) return; if (k == 0) proc.clearSelection(); else proc.selectBars (juce::String (labels[k]).getIntValue()); chop.repaint(); for (auto& c : chopBtns) c.repaint(); source.repaint(); };
+                b.setTooltip (k == 0 ? juce::String::fromUTF8 ("Garder tout le sample.") : juce::String::fromUTF8 ("Ne garder que ce nombre de mesures (glisse ou clique sur le son pour choisir lesquelles)."));
+                const int w = k == 0 ? 50 : 74;
+                b.setBounds (x, 116 + 42, w, 17);
+                x += w + 4;
+                view.addAndMakeVisible (b);
+            }
+        }
+
         static const char* modeNames[] = { "LES INSTRUMENTS EMPILÉS", "LES BOUCLES À LA SUITE" };
         for (int k = 0; k < 2; ++k)
         {
@@ -302,13 +385,13 @@ public:
 
         play.painter = [this] (juce::Graphics& g, juce::Rectangle<float> r, bool on, bool over, bool)
         {
-            const bool can = ! laneViewsCache.empty();
+            const bool can = ! laneViewsCache.empty() || proc.hasSelection();
             g.setColour (! can ? col (0x4a3a6a) : on ? lime : amber); g.fillRoundedRectangle (r.reduced (1), 14);
             if (over && can) { g.setColour (juce::Colours::white.withAlpha (0.15f)); g.fillRoundedRectangle (r.reduced (1), 14); }
             g.setColour (ink); g.setFont (font (14.0f)); g.drawText (on ? u8 ("■ STOP") : u8 ("▶ ÉCOUTER"), r, juce::Justification::centred, false);
         };
         play.setClickingTogglesState (true);
-        play.setTooltip (u8 ("ÉCOUTER : joue le résultat en boucle (avec S et M). En mode boucles : la boucle en solo, ou la première."));
+        play.setTooltip (u8 ("ÉCOUTER : joue le résultat en boucle (avec S et M). Avant de découper : joue le morceau que tu gardes, en boucle."));
         play.setBounds (14, 688, 150, 62);
         view.addAndMakeVisible (play);
         playAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, "play", play);
@@ -328,7 +411,7 @@ public:
             g.setColour (laneViewsCache.empty() ? muted : soft); g.setFont (font (13.0f));
             g.drawText (u8 ("⠿ TOUTES LES PISTES DANS ABLETON"), r.withTrimmedBottom (r.getHeight() * 0.4f), juce::Justification::centredBottom, false);
             g.setColour (muted); g.setFont (font (10.0f, false));
-            g.drawText (u8 ("une piste par fichier, au tempo de ta prod, prêtes à boucler (maintiens Cmd en lâchant)"), r.withTrimmedTop (r.getHeight() * 0.62f), juce::Justification::centredTop, false);
+            g.drawText (u8 ("maintiens ⌘ Cmd en lâchant : une piste Ableton par instrument (sinon elles se mettent à la suite sur une seule piste)"), r.withTrimmedTop (r.getHeight() * 0.62f), juce::Justification::centredTop, false);
         };
         allChip.files = [this]
         {
@@ -378,6 +461,8 @@ private:
     std::array<ui::PaintButton, 7> optBtns;
     std::array<std::unique_ptr<LaneComp>, 16> laneComps;
     ui::DragChip allChip;
+    ChopArea chop;
+    std::array<ui::PaintButton, 6> chopBtns;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> playAtt;
     std::unique_ptr<juce::FileChooser> chooser;
     std::vector<SplitProcessor::LaneView> laneViewsCache;
@@ -403,6 +488,8 @@ private:
         const bool has = proc.state.load() != SplitProcessor::Empty && shownName.isNotEmpty();
         const bool can = has && ! proc.busy();
         bpmBox.setVisible (has); keyBtn.setVisible (has); prodBtn.setVisible (has); prodBtn.repaint();
+        chop.setVisible (has); chop.repaint();
+        for (auto& c : chopBtns) { c.setVisible (has); c.repaint(); }
         for (auto& b : tempoBtns) { b.setVisible (has); b.setEnabled (can); b.repaint(); }
         bpmBox.setEditable (can, can, false);
         const double v = proc.bpm();
@@ -562,9 +649,10 @@ private:
                     juce::Rectangle<int> (76, 44, 270, 12), juce::Justification::centredLeft, false);
         // what comes out: always the same rule, written plainly
         {
-            const double bars = proc.loopBarsNow();
+            const double bars = proc.currentLoopBars();
             const bool prod = proc.outAtProd();
             g.setColour (muted); g.setFont (font (9.5f));
+            g.drawText (u8 ("GARDER :"), juce::Rectangle<int> (430, 43, 56, 16), juce::Justification::centredLeft, false);
             g.drawText (u8 ("LES PISTES SORTENT :"), juce::Rectangle<int> (430, 62, 300, 12), juce::Justification::centredLeft, false);
             const juce::Rectangle<float> badge (430.0f, 76.0f, 626.0f, 20.0f);
             g.setColour (lime.withAlpha (prod ? 1.0f : 0.5f)); g.fillRoundedRectangle (badge, 10.0f);
@@ -580,7 +668,7 @@ private:
             g.drawFittedText (u8 ("Glisse-les dans Ableton à la mesure du sample : elles tombent pile sur la grille. Si une piste n'est pas calée, coupe son Warp : elle est déjà au bon tempo."),
                               juce::Rectangle<int> (430, 97, 626, 12), juce::Justification::centredLeft, 1, 0.7f);
         }
-        const juce::Rectangle<float> wr (430, 8, 626, 50);
+        const juce::Rectangle<float> wr (430, 6, 626, 34);
         drawWave (g, wr, srcPeaks, text.withAlpha (0.85f));
         if (proc.param ("play") > 0.5f && shownPos >= 0.0)
         {
@@ -638,7 +726,7 @@ private:
         if (proc.param ("play") > 0.5f && ! laneViewsCache.empty() && ! proc.resultIsLoops())
         {
             const double pos = std::fmod (proc.playPos.load() / (double) juce::jmax (1, proc.playLen.load()), 1.0);
-            if (std::abs (pos - shownPos) > 0.001) { shownPos = pos; source.repaint (juce::Rectangle<int> (420, 0, 652, 60)); }
+            if (std::abs (pos - shownPos) > 0.001) { shownPos = pos; source.repaint (juce::Rectangle<int> (420, 0, 652, 44)); chop.repaint(); }
         }
         else if (shownPos >= 0.0) { shownPos = -1.0; source.repaint(); }
     }

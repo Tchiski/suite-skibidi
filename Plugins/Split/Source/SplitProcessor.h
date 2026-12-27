@@ -129,7 +129,29 @@ public:
             }
         if (param ("play") < 0.5f) return;   // the input passes through untouched
         const juce::SpinLock::ScopedTryLockType tl (laneLock);
-        if (! tl.isLocked() || lanes.empty()) return;
+        if (! tl.isLocked()) return;
+        if (lanes.empty())
+        {
+            // before the cut: the chop is heard on repeat, to choose the right piece
+            const int len = preview.size();
+            if (len < 2) return;
+            playLen = len;
+            const double step = (double) kRate / juce::jmax (8000.0, hostRate);
+            const float vol = param ("volume"), g = vol * vol * 1.4f;
+            double pos = playPos.load();
+            auto* L = buffer.getWritePointer (0);
+            auto* R = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : nullptr;
+            for (int k = 0; k < n; ++k)
+            {
+                while (pos >= len) pos -= len;
+                const int i0 = (int) pos;
+                L[k] += preview.l[(size_t) i0] * g;
+                if (R != nullptr) R[k] += preview.r[(size_t) i0] * g; else L[k] += preview.r[(size_t) i0] * g;
+                pos += step;
+            }
+            playPos = pos;
+            return;
+        }
         const bool loops = lanesAreLoops;
         bool anySolo = false;
         for (size_t i = 0; i < lanes.size() && i < solo.size(); ++i) anySolo |= solo[i].load();
@@ -187,6 +209,8 @@ public:
         if (source.size() == 0) return {};
         const double secs = (double) source.size() / kRate;
         const int m = (int) secs / 60, sec = (int) secs % 60;
+        if (hasSelection())
+            return juce::String (m) + ":" + juce::String (sec).paddedLeft ('0', 2) + u8 (" · tu gardes ") + num (selectionBars()) + (selectionBars() > 1.0 ? " mesures" : " mesure");
         return juce::String (m) + ":" + juce::String (sec).paddedLeft ('0', 2)
              + (loopBarsNow() > 0.0 ? u8 (" · boucle de ") + num (loopBarsNow()) + " mesures" + (analysis.bars - loopBarsNow() > 0.1 ? u8 (" + la fin qui résonne") : juce::String())
                                      : u8 (" · ") + num (analysis.bars) + " mesures");
@@ -196,6 +220,46 @@ public:
     // where the tempo / key come from: 0 heard, 1 typed, 2 read in the file name
     int tempoFrom() const { return bpmTyped ? 1 : bpmFromName ? 2 : 0; }
     int keyFrom() const { return keyTyped ? 1 : keyFromName ? 2 : 0; }
+    //==============================================================================
+    // CHOP: keep only a piece of the sample (whole bars, on the beat grid), so a long sample is not separated whole
+    bool hasSelection() const { return selB.load() > selA.load(); }
+    int selectionStart() const { return selA.load(); }
+    int selectionEnd() const { return selB.load(); }
+    int sourceLength() const { const juce::ScopedLock sl (infoLock); return source.size(); }
+    double barSamples() const { const double b = bpm(); return b > 0.0 ? 240.0 / b * kRate : 0.0; }
+    // the nearest bar line (on the grid of the sample's tempo)
+    int snapToBar (double pos) const
+    {
+        const double bar = barSamples();
+        if (bar <= 0.0) return (int) pos;
+        const double first = (double) gridFirst.load();
+        double x = first + std::round ((pos - first) / bar) * bar;
+        while (x < -0.5) x += bar;
+        return (int) std::round (x);
+    }
+    void setSelection (int a, int b)
+    {
+        const int n = sourceLength();
+        a = juce::jlimit (0, n, a); b = juce::jlimit (0, n, b);
+        if (b - a < (int) (barSamples() * 0.5)) { clearSelection(); return; }
+        selA = a; selB = b;
+        updatePreview();
+        ++infoGen;
+    }
+    // n bars from where the selection starts (or the first bar)
+    void selectBars (int n)
+    {
+        const int start = hasSelection() ? selA.load() : snapToBar ((double) gridFirst.load());
+        int end = (int) std::round (start + n * barSamples());
+        const int len = sourceLength();
+        if (end > len) { end = len; }
+        setSelection (start, end);
+    }
+    void clearSelection() { selA = 0; selB = 0; updatePreview(); ++infoGen; }
+    double selectionBars() const { const double bar = barSamples(); return hasSelection() && bar > 0.0 ? std::max (1.0, std::round ((selB.load() - selA.load()) / bar)) : 0.0; }
+    // what is cut into a loop: the chop if there is one, else the loop found in the file
+    double currentLoopBars() const { return hasSelection() ? selectionBars() : loopBarsNow(); }
+
     // bars of music of the loop at the tempo shown (0: not a loop)
     double loopBarsNow() const { const juce::ScopedLock sl (infoLock); return source.size() > 0 && analysis.bpm > 0.0 ? tsplit::loopBars (analysis.bars) : 0.0; }
     double sessionBpm() const { return hostBpm.load(); }
@@ -239,8 +303,9 @@ public:
     void setBpm (double v)
     {
         if (busy() || source.size() == 0 || v < 40.0 || v > 250.0) return;
-        { const juce::ScopedLock sl (infoLock); tsplit::setTempo (analysis, v, source.size(), true); }
+        { const juce::ScopedLock sl (infoLock); tsplit::setTempo (analysis, v, source.size(), true); updateGrid(); }
         bpmTyped = true; savedBpm = v;
+        if (hasSelection()) clearSelection();   // the bars moved: choose the piece again
         juce::MessageManager::callAsync ([this, v] { apvts.state.setProperty ("bpm", v, nullptr); });
         ++infoGen;
         if (lanesAreLoops && ! lanes.empty()) cut();   // the loops are cut on the beat grid: cut again with the right tempo
@@ -370,7 +435,46 @@ private:
     juce::AudioFormatManager formats;
     double hostRate = 44100.0;
     std::atomic<bool> cancel { false }, forceRender { false };
-    double lastWant = 0.0;
+    double lastWant = 0.0; int stableTicks = 0;
+    std::atomic<int> selA { 0 }, selB { 0 }, gridFirst { 0 };
+    Stereo preview;   // what ÉCOUTER plays before the cut: the chop (or the whole sample)
+    void updateGrid()   // where the bars start in the sample (call with infoLock held)
+    {
+        gridFirst = 0;
+        if (source.size() == 0 || analysis.bpm <= 0.0 || analysis.onset.empty()) return;
+        // the bar line: the offset (within one bar) where the hits land, the first beat of each bar counting more
+        const auto& on = analysis.onset;              // 100 frames per second
+        const int nf = (int) on.size();
+        const double beatF = 6000.0 / analysis.bpm, barF = 4.0 * beatF;
+        double best = -1.0; int bestPh = 0;
+        for (int ph = 0; ph < (int) barF; ++ph)
+        {
+            double sc = 0.0; int j = 0;
+            for (double t = ph; t < nf; t += beatF, ++j)
+            {
+                const int i = (int) std::round (t);
+                float v = 0.0f; for (int d = -1; d <= 1; ++d) v = std::max (v, on[(size_t) juce::jlimit (0, nf - 1, i + d)]);
+                sc += v * (j % 4 == 0 ? 1.6 : 1.0);
+            }
+            if (sc > best + 1.0e-9) { best = sc; bestPh = ph; }
+        }
+        // a frame is a 2048-sample window starting at frame * 441: the hit sits near its middle
+        double first = bestPh * (double) kRate / 100.0 + 1024.0;
+        const double bar = 240.0 / analysis.bpm * kRate;
+        while (first >= bar) first -= bar;
+        gridFirst = (int) std::round (first);
+    }
+    void updatePreview()
+    {
+        Stereo p;
+        {
+            const juce::ScopedLock sl (infoLock);
+            if (source.size() > 0) p = hasSelection() ? source.slice (selA.load(), selB.load()) : Stereo();
+        }
+        const juce::SpinLock::ScopedLockType lk (laneLock);
+        std::swap (preview, p);
+        playPos = 0.0;
+    }
     juce::CriticalSection infoLock, laneMsgLock;
     juce::SpinLock laneLock;
     juce::String srcName, msg;
@@ -420,11 +524,13 @@ private:
             const double want = outputBpm();
             const double from = bpm();
             const int semis = transposeSemis();
+            for (auto& l : lanes) if (! l.file.existsAsFile()) need = true;
             for (auto& l : lanes) if (l.renderedSemis != semis || std::abs (l.renderedBpm - want) > 0.005 || (l.stem >= 0 && std::abs (l.fromBpm - from) > 0.005)) need = true;
         }
         // wait until the tempo stops moving (tempo automation, typing a new tempo in Ableton)
         const double want = outputBpm();
-        if (std::abs (want - lastWant) > 0.005) { lastWant = want; if (forced) forceRender = true; return; }
+        if (std::abs (want - lastWant) > 0.005) { lastWant = want; stableTicks = 0; if (forced) forceRender = true; return; }
+        if (++stableTicks < 4 && ! forced) return;   // 2 s without moving
         if (need) start ([this] { state = Working; setMessage (u8 ("mise au tempo…")); renderLanes (false, -1); state = Done; setMessage ({}); });
     }
 
@@ -483,7 +589,10 @@ private:
             srcName = f.getFileName();
             srcPeaks = makePeaks (source, 800);
             msg = {};
+            updateGrid();
         }
+        selA = 0; selB = 0;
+        updatePreview();
         juce::MessageManager::callAsync ([this, path = f.getFullPathName()] { apvts.state.setProperty ("source", path, nullptr); });
         ++infoGen;
         setLanes ({}, false);
@@ -544,7 +653,7 @@ private:
         const auto dir = outputFolder();
         std::vector<Lane> work;
         { const juce::ScopedLock sl (laneMsgLock); work = lanes; }
-        const double stemBars = loopBarsNow();
+        const double stemBars = currentLoopBars();
         const int semis = transposeSemis();
         for (size_t i = 0; i < work.size(); ++i)
         {
@@ -560,9 +669,15 @@ private:
             l.audio = tsplit::stretch (src, target, l.bars > 0.0, semis);
             const auto newFile = dir.getChildFile (l.fileBase + (l.cleaned ? u8 (" (nettoyé)") : juce::String()) + outTag (want)
                                                    + (l.stem >= 0 && l.bars > 0.0 ? " - " + num (l.bars) + " mesures" : juce::String()) + ".wav");
-            if (l.file != newFile && l.file.getParentDirectory() == dir) l.file.deleteFile();
-            l.file = newFile;
-            writeWav (l.file, l.audio);
+            // the new file is written fully first (a temporary file, then renamed): if anything stops the work,
+            // the previous file is still there, never a missing track
+            const auto tmp = newFile.getSiblingFile ("." + newFile.getFileNameWithoutExtension() + ".tmp.wav");
+            if (writeWav (tmp, l.audio) && tmp.moveFileTo (newFile))
+            {
+                if (l.file != newFile && l.file.getParentDirectory() == dir) l.file.deleteFile();
+                l.file = newFile;
+            }
+            else tmp.deleteFile();
             l.renderedBpm = want; l.fromBpm = sampleBpm; l.renderedSemis = semis;
             l.peaks = makePeaks (l.audio);
             progress = (float) (i + 1) / (float) work.size();
@@ -605,14 +720,19 @@ private:
         if (cancel.load()) { fail ({}); return; }
         setMessage (u8 ("découpage…"));
         std::vector<Stereo> stems;
-        const double bars = loopBarsNow();
+        const double bars = currentLoopBars();
         double fileBars = 0.0;
         { const juce::ScopedLock sl (infoLock); fileBars = analysis.bars; }
-        const bool seamless = bars > 0.0 && std::abs (fileBars - bars) < 0.05;   // an exact loop: separated as a loop (no seam)
-        const int threads = juce::jlimit (1, 4, juce::SystemStats::getNumPhysicalCpus() / 2);
+        // a chop, or an exact loop: separated as a loop (no seam)
+        const bool chop = hasSelection();
+        const bool seamless = chop || (bars > 0.0 && std::abs (fileBars - bars) < 0.05);
+        const Stereo piece = chop ? source.slice (selA.load(), selB.load()) : Stereo();
+        const Stereo& input = chop ? piece : source;
+        // a quarter of the cores at most: the computer (and Ableton) stay usable while it works
+        const int threads = juce::jlimit (1, 2, juce::SystemStats::getNumPhysicalCpus() / 4);
         try
         {
-            stems = tsplit::separate (*model, source, seamless, threads, [this] (float p) { progress = 0.9f * p; return ! cancel.load() && ! worker.threadShouldExit(); });
+            stems = tsplit::separate (*model, input, seamless, threads, [this] (float p) { progress = 0.9f * p; return ! cancel.load() && ! worker.threadShouldExit(); });
         }
         catch (const tsplit::Cancelled&) { fail (u8 ("Découpage annulé.")); return; }
         catch (const std::exception& e) { fail (u8 ("Problème pendant le découpage : ") + e.what()); return; }
@@ -645,9 +765,12 @@ private:
         state = Working; progress = 0.1f; setMessage (u8 ("recherche des boucles…"));
         const int barsEach[] = { 0, 1, 2, 4, 8 };
         // here the file is a row of loops: the beat grid of the tempo shown
-        auto grid = tsplit::analyze (source, false, bpm());
-        tsplit::setTempo (grid, bpm(), source.size(), false);
-        const auto pieces = tsplit::findLoops (source, grid, barsEach[juce::jlimit (0, 4, barsChoice)]);
+        const int offset = hasSelection() ? selA.load() : 0;
+        const Stereo region = hasSelection() ? source.slice (selA.load(), selB.load()) : source;
+        auto grid = tsplit::analyze (region, false, bpm());
+        tsplit::setTempo (grid, bpm(), region.size(), false);
+        auto pieces = tsplit::findLoops (region, grid, barsEach[juce::jlimit (0, 4, barsChoice)]);
+        for (auto& pc : pieces) { pc.start += offset; pc.end += offset; }
         if (pieces.empty()) { fail (u8 ("Je n'ai pas trouvé de boucle dans ce fichier.")); return; }
         newOutputFolder();
         std::vector<Lane> v;

@@ -225,6 +225,9 @@ Mets TCHISKI SPLIT sur n'importe quelle piste (c'est un effet : le son de la pis
    - **TA PROD** : si ta prod est dans une autre tonalité (Splice a changé la hauteur du sample, par exemple),
      choisis-la ici (ou « Celle de Supernova ») : les pistes sortent transposées dans la tonalité de ta prod.
      Beaucoup de boucles de packs font 16 mesures + 1 mesure où les dernières notes résonnent : SPLIT le voit.
+   - **GARDER** (chop) : pour ne pas découper tout un morceau, garde juste quelques mesures. Clique **1, 2, 4, 8 ou 16 MESURES**,
+     puis glisse ou clique sur le son pour choisir lesquelles (ça se cale sur les mesures) ; double-clic ou **TOUT** pour tout reprendre.
+     **▶ ÉCOUTER** joue le morceau gardé en boucle avant de découper. C'est aussi beaucoup plus rapide et moins lourd pour l'ordinateur.
 2. **Que veux-tu séparer ?**
    - **Les instruments empilés** : chaque instrument ressort en boucle séparée.
      **4 instruments** (batterie, basse, voix, le reste) ou **6** (en plus la guitare et le piano, un peu moins précis).
