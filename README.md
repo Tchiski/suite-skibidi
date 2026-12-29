@@ -250,3 +250,23 @@ une nappe et un lead mélangés restent ensemble dans « le reste ». La mise au
 Pourquoi c'était trop rapide / trop lent avant : un sample de 17 mesures (16 + la fin qui résonne) est trop long pour qu'Ableton le prenne
 pour une boucle ; il essaie alors de deviner son tempo en l'écoutant, et sur une voix ou une basse seule il se trompe.
 Une boucle de 16 mesures pile, déjà au tempo de la prod, il ne peut plus se tromper.
+
+## Tchiskibidi Rolls : les rolls de caisse claire / charley en un clic (v0.24)
+
+Un instrument (comme Supernova) : il joue lui-même le son (petit sampler, 6 sons d'exemple ou **ton son** glissé sur la fenêtre) **et** il envoie les notes MIDI pour piloter ta Drum Rack.
+
+- **Déclenchement** : *Note jouée* (tu tiens ou écris une note → un roll part, calé sur le tempo) ou *Auto* (un roll tout seul sur les derniers temps, toutes les 1 / 2 / 4 / 8 mesures, avec une probabilité).
+- **TYPE** : Triolets, Rafale (1/32), Grave, Montée, Trap, Aléatoire. **LONGUEUR** : 1/2 temps, 1 temps, 2 temps, 1 mesure. **VARIER** : une nouvelle version du même roll.
+- **Avancé ▸** : division (1/8 à 1/64, triolets), accélération, courbe de vélocité, hauteur (-12..+12), pano (fixe / alterné / balaie), humaniser, note MIDI de sortie.
+- **Export** : la petite zone MIDI se glisse directement dans un clip d'Ableton.
+- Dans Ableton, pour piloter une Drum Rack : sur la piste de la Drum Rack, *MIDI From* = la piste Tchiskibidi Rolls (choisis le son *Aucun (MIDI seul)* si tu ne veux entendre que la Drum Rack). La courbe de hauteur ne s'entend que dans le sampler interne (en MIDI, c'est toujours le même pad).
+
+## Tchiskibidi Plongeon : la chute et le hachage des vieux synthés (v0.24)
+
+Effet audio (VST3 + AU) à mettre sur n'importe quel son tenu (nappe, voix, accord).
+
+- **PROGRESSION** (le gros bouton, à automatiser) : de 0 à 50 % une copie aiguë (+12 / +19 / +24) **plonge** jusqu'à la note, et à l'arrivée les deux tournent ensemble (phasing). De 50 à 100 % le son se fait **hacher** de plus en plus vite, jusqu'à bourdonner.
+- **Déclenchement** : *Manuel* (le bouton / ton automation), *À chaque note* (repart à chaque fois que le son revient après un silence), *Tempo* (dure la DURÉE choisie sur les mesures d'Ableton puis recommence). **DURÉE** : 1, 2, 4 ou 8 mesures.
+- **Sortie** : MIX, OUTPUT, GRAIN (saturation qui monte avec le hachage), PRESETS (Korg vintage, Laser, Montée avant refrain, Chute lente, Hachoir, Voix robot, Nappe qui tombe, Chaos).
+- **Avancé ▸** : départ de la chute, forme (linéaire / rapide puis lente), niveau de la copie, vitesse de départ et d'arrivée du hachage, profondeur, forme (dent de scie / carré / sinus), cible (volume / filtre / les deux).
+- Latence d'environ 21 ms, annoncée à Ableton (il la compense tout seul). Limiteur de sécurité à -1 dB.

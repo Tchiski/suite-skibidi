@@ -49,4 +49,6 @@ FetchContent_MakeAvailable(eigen)
 set(EIGEN_SOURCE_DIR ${eigen_SOURCE_DIR})
 add_subdirectory(Plugins/Split)
 add_subdirectory(Plugins/Wah)
+add_subdirectory(Plugins/Rolls)
+add_subdirectory(Plugins/Plongeon)
 # Next ones: add_subdirectory(Plugins/Distortion), Plugins/Filter, ...

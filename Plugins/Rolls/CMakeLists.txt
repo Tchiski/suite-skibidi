@@ -1,0 +1,23 @@
+juce_add_plugin(TchiskibidiRolls
+    COMPANY_NAME "Tchiskibidi"
+    PRODUCT_NAME "Tchiskibidi Rolls"
+    BUNDLE_ID com.tchiskibidi.rolls
+    PLUGIN_MANUFACTURER_CODE Tchk
+    PLUGIN_CODE Trol
+    FORMATS VST3 Standalone
+    IS_SYNTH TRUE
+    NEEDS_MIDI_INPUT TRUE
+    NEEDS_MIDI_OUTPUT TRUE
+    IS_MIDI_EFFECT FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+    COPY_PLUGIN_AFTER_BUILD FALSE
+    VST3_CATEGORIES Instrument Drum
+    AU_MAIN_TYPE kAudioUnitType_MusicDevice)
+
+target_sources(TchiskibidiRolls PRIVATE Source/PluginProcessor.cpp Source/PluginEditor.cpp)
+target_include_directories(TchiskibidiRolls PRIVATE ${TCHISKIBIDI_SHARED_DIR})
+target_compile_definitions(TchiskibidiRolls PUBLIC
+    JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0)
+target_link_libraries(TchiskibidiRolls
+    PRIVATE juce::juce_audio_utils juce::juce_dsp
+    PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
